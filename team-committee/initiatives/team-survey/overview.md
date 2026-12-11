@@ -36,7 +36,7 @@
 
 | 種別 | URL | 誰が開けるか |
 | --- | --- | --- |
-| 回答用（配布はこちら） | https://docs.google.com/forms/d/1oTgnDIFjvByG82BwEdwdiqxwtto5CZ34_XtjEws53BU/viewform | リンクを知っている人（フォームの共有設定による） |
+| 回答用（配布はこちら） | https://docs.google.com/forms/d/e/1FAIpQLSclRC0FzqDWO942eR0TAznT5Mm41FppxPG9F6GmQXz0NYucVA/viewform | リンクを知っている人（フォームの共有設定による） |
 | 編集用（管理者用） | https://docs.google.com/forms/d/1oTgnDIFjvByG82BwEdwdiqxwtto5CZ34_XtjEws53BU/edit | オーナー（中山）および編集権限を共有した人のみ |
 
 メンバーへの配布は **回答用** を使う。編集用を雑談ルームに貼らない。

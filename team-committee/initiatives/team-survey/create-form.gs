@@ -15,7 +15,7 @@ function createTeamSurveyForm() {
   form.setCollectEmail(false);
   form.setAllowResponseEdits(true);
   form.setProgressBar(true);
-  form.setConfirmMessage('回答ありがとうございます。結果を見て、もくもく会などの企画を進めます。');
+  form.setConfirmationMessage('回答ありがとうございます。結果を見て、もくもく会などの企画を進めます。');
 
   // 任意: 誰の回答か分かるように
   form

@@ -4,7 +4,7 @@
 
 | 施策 | スラッグ | 概要 | 詳細 |
 | --- | --- | --- | --- |
-| （例）ヒアリング | hearing-program | （一言） | [`hearing-program/overview.md`](hearing-program/overview.md) |
+| チーム向けアンケート | team-survey | Google フォームでニーズ把握（中山が作成・配布） | [`team-survey/overview.md`](team-survey/overview.md) |
 
 ## 各施策の置き場
 

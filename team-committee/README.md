@@ -40,6 +40,8 @@ team-committee/
 | 会議の日付・一覧 | [`meetings/schedule.md`](meetings/schedule.md) |
 | キックオフ原本 | [`meetings/1stmtg/materials/`](meetings/1stmtg/materials/) |
 | 初回ディスカッション資料 | [`meetings/brainstorm1st/materials/`](meetings/brainstorm1st/materials/) |
+| 初回ディスカッションの決定・TODO | [`meetings/brainstorm1st/minutes.md`](meetings/brainstorm1st/minutes.md) |
+| チーム向けアンケート（Form） | [`initiatives/team-survey/overview.md`](initiatives/team-survey/overview.md) |
 | 施策一覧 | [`initiatives/index.md`](initiatives/index.md) |
 | プログラム全体 | [`../program.md`](../program.md) |
 

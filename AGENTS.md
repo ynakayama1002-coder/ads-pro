@@ -18,6 +18,9 @@
 | 課題の正式要件 | `lectures/<n>/monthly-assignment/assignment.md` |
 | 課題の成果物 | `lectures/<n>/monthly-assignment/deliverables/` |
 | グループセッション資料 | `group-sessions/<n>/` |
+| チーム委員の目的・趣旨 | `team-committee/purpose.md` |
+| チーム委員の会議日程 | `team-committee/meetings/schedule.md` |
+| チーム委員の施策 | `team-committee/initiatives/` |
 
 同じ情報を README やメモに複製しない。案内は参照先のパスだけ書く。
 
@@ -26,6 +29,7 @@
 - 講義の分析 → 対象回の `lecture-material/`
 - 課題対応 → 対象回の `monthly-assignment/`（要件は `assignment.md`）
 - グループセッション → `group-sessions/<n>/`
+- チーム委員 → `team-committee/`（目的・会議・施策）
 - 必要なファイルだけ読む（Progressive Disclosure）
 
 ## 更新ルール

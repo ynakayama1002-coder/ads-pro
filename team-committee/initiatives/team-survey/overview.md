@@ -46,10 +46,12 @@ Form 作成時のたたき台。文言は調整してよい。実体の生成は
 
 ## フォームURL
 
-| 種別 | URL |
-| --- | --- |
-| 回答用 | （Apps Script 実行後に追記） |
-| 編集用 | （Apps Script 実行後に追記） |
+| 種別 | URL | 誰が開けるか |
+| --- | --- | --- |
+| 回答用（配布はこちら） | https://docs.google.com/forms/d/1oTgnDIFjvByG82BwEdwdiqxwtto5CZ34_XtjEws53BU/viewform | リンクを知っている人（フォームの共有設定による） |
+| 編集用（管理者用） | https://docs.google.com/forms/d/1oTgnDIFjvByG82BwEdwdiqxwtto5CZ34_XtjEws53BU/edit | オーナー（中山）および編集権限を共有した人のみ |
+
+メンバーへの配布は **回答用** を使う。編集用を雑談ルームに貼らない。
 
 ## 結果の扱い
 

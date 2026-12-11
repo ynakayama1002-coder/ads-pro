@@ -23,6 +23,10 @@ ads-pro/
 │   └── <n>/
 │       ├── lecture-material/
 │       └── technical-assignment/
+├── team-committee/           … チーム委員（目的・会議・施策）
+│   ├── purpose.md
+│   ├── meetings/             … schedule.md + 回次フォルダ
+│   └── initiatives/          … 施策一覧 + <slug>/
 └── .cursor/skills/           … 課題提出用スキル（スライド作成など）
 ```
 
@@ -36,6 +40,7 @@ ads-pro/
 | 某回の講義内容 | `lectures/<n>/lecture-material/` |
 | 某回の課題要件 | `lectures/<n>/monthly-assignment/assignment.md` |
 | 課題の成果物 | `lectures/<n>/monthly-assignment/deliverables/` |
+| チーム委員の目的・会議・施策 | `team-committee/` |
 | 課題提出用スライドを作る | `.cursor/skills/slide-3pack/` |
 | AI に作業させる | 先に `AGENTS.md`、必要なら `.cursor/skills/` |
 

@@ -21,8 +21,10 @@ team-committee/
 ├── purpose.md         … 目的・趣旨の正本
 ├── meetings/          … 会議
 │   ├── schedule.md    … 日付・議題の一覧（日付の正本）
-│   └── 1stmtg/        … キックオフ（第1回）
-│       └── materials/ … 配布原本（キックオフスライド PDF）
+│   ├── 1stmtg/        … キックオフ
+│   │   └── materials/ … キックオフスライド PDF
+│   └── brainstorm1st/ … チーム内委員の初回ディスカッション
+│       └── materials/ … トランスクリプト・マインドマップ
 └── initiatives/       … 施策
     └── index.md       … 施策一覧
 ```
@@ -37,6 +39,7 @@ team-committee/
 | 目的・趣旨 | [`purpose.md`](purpose.md) |
 | 会議の日付・一覧 | [`meetings/schedule.md`](meetings/schedule.md) |
 | キックオフ原本 | [`meetings/1stmtg/materials/`](meetings/1stmtg/materials/) |
+| 初回ディスカッション資料 | [`meetings/brainstorm1st/materials/`](meetings/brainstorm1st/materials/) |
 | 施策一覧 | [`initiatives/index.md`](initiatives/index.md) |
 | プログラム全体 | [`../program.md`](../program.md) |
 

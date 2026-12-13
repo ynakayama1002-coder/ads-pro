@@ -878,11 +878,32 @@ async function startMicrophone() {
   silentGain.connect(ctx.destination);
 }
 
+function micErrorMessage(error) {
+  const name = String(error?.name || "");
+  if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+    return "マイクが見つかりません。この環境にはマイクが無いことがあります。Mac のブラウザで試してください。";
+  }
+  if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+    return "マイクが許可されていません。ブラウザのサイト設定でマイクを許可してください。";
+  }
+  if (name === "NotReadableError" || name === "TrackStartError") {
+    return "マイクを開けませんでした。ほかのアプリが使っていないか確認してください。";
+  }
+  return error?.message || "マイクの開始に失敗しました。";
+}
+
 async function ensureMicrophoneStarted() {
   if (micStarted || !active) return;
   micStarted = true;
-  await startMicrophone();
-  setStatus("マイクに話しかけてください");
+  try {
+    await startMicrophone();
+    setStatus("マイクに話しかけてください");
+  } catch (error) {
+    console.error(error);
+    micStarted = false;
+    stopMicrophone();
+    setStatus(micErrorMessage(error));
+  }
 }
 
 function stopMicrophone() {

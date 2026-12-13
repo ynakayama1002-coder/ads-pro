@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>なんでトーク</title>
+    <link rel="stylesheet" href="/style.css?v=4" />
+  </head>
+  <body>
+    <main class="app">
+      <header class="top">
+        <p class="badge">小学1〜2年生向け</p>
+        <h1>なんでトーク</h1>
+        <p class="sub">「なぜ？」を、やさしく・みじかく・図でも説明するよ</p>
+      </header>
+
+      <section class="controls">
+        <button id="connectBtn" type="button">はじめる</button>
+        <p id="status" class="status">まだつながっていません</p>
+      </section>
+
+      <section class="talk-grid" aria-label="キャラクターとトーク">
+        <div id="characterStage" class="stage character-stage pose-wave">
+          <img
+            id="character"
+            class="character"
+            src="/images/wave.png"
+            alt="キャラクター"
+          />
+        </div>
+
+        <section class="stage talk-stage" aria-label="トークエリア">
+          <div class="panel-head">
+            <h2>トークエリア</h2>
+            <p class="panel-hint">君の質問と回答が表示されるよ。</p>
+          </div>
+          <section id="chat" class="chat" aria-live="polite" aria-label="会話"></section>
+        </section>
+      </section>
+
+      <section class="stage diagram-stage" aria-label="図解">
+        <div class="panel-head">
+          <h2>図解</h2>
+          <p id="diagramHint" class="panel-hint">質問すると、ここに絵が出るよ</p>
+        </div>
+        <div id="diagramPanel" class="diagram-panel empty" aria-live="polite">
+          <div class="diagram-placeholder">
+            <span>まだ図はないよ</span>
+            <small>空・にじ・雨・植物などを話してみてね</small>
+          </div>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="/app.js?v=4"></script>
+  </body>
+</html>

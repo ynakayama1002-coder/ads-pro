@@ -6,10 +6,18 @@ import { fileURLToPath } from "node:url";
 import { GoogleGenAI } from "@google/genai";
 import Kuroshiro from "kuroshiro";
 import KuromojiAnalyzer from "kuroshiro-analyzer-kuromoji";
+import { getIdentity } from "./cursor/identity.js";
+import { takeRateLimit } from "./rate-limit.js";
 
 if (!process.env.VERCEL) {
   dotenv.config({ path: ".env.local" });
 }
+
+const RATE = {
+  session: { limit: 12, windowMs: 60_000 },
+  speak: { limit: 40, windowMs: 60_000 },
+  hiragana: { limit: 60, windowMs: 60_000 },
+};
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 5173);
@@ -103,6 +111,36 @@ function buildSystemInstruction(characterMd) {
 const app = express();
 app.use(express.json({ limit: "1mb" }));
 
+async function requireCaller(req, res, routeKey, rate) {
+  const identity = await getIdentity(req);
+  if (!identity.verified) {
+    res
+      .status(401)
+      .set("Cache-Control", "private, no-store")
+      .json({ error: "サインインが必要です。", reason: identity.reason });
+    return null;
+  }
+  if (identity.kind === "key") {
+    res
+      .status(403)
+      .set("Cache-Control", "private, no-store")
+      .json({ error: "この操作はブラウザからサインインした人だけが使えます。" });
+    return null;
+  }
+  const limited = takeRateLimit(`${routeKey}:${identity.sub}`, rate);
+  if (!limited.ok) {
+    res
+      .status(429)
+      .set({
+        "Cache-Control": "private, no-store",
+        "Retry-After": String(limited.retryAfterSec),
+      })
+      .json({ error: "しばらくしてからもう一度試してください。" });
+    return null;
+  }
+  return identity;
+}
+
 app.get("/api/health", async (_req, res) => {
   try {
     await initHiragana();
@@ -110,6 +148,7 @@ app.get("/api/health", async (_req, res) => {
     console.error("[/api/health] hiragana", error?.name || "error");
   }
   const { apiKey, voiceId } = elevenLabsSettings();
+  res.set("Cache-Control", "private, no-store");
   res.json({
     ok: true,
     hasGeminiKey: Boolean(process.env.GEMINI_API_KEY?.trim()),
@@ -123,6 +162,9 @@ app.get("/api/health", async (_req, res) => {
 
 app.post("/api/speak", async (req, res) => {
   try {
+    const identity = await requireCaller(req, res, "speak", RATE.speak);
+    if (!identity) return;
+
     const text = cleanSpeakText(req.body?.text);
     if (!text) {
       res.status(400).json({ error: "読み上げる文字がありません。" });
@@ -181,7 +223,7 @@ app.post("/api/speak", async (req, res) => {
 
     const audio = Buffer.from(await elevenRes.arrayBuffer());
     res.setHeader("Content-Type", "audio/mpeg");
-    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Cache-Control", "private, no-store");
     res.send(audio);
   } catch (error) {
     console.error("[/api/speak]", error?.name || "error");
@@ -191,8 +233,16 @@ app.post("/api/speak", async (req, res) => {
 
 app.post("/api/hiragana", async (req, res) => {
   try {
+    const identity = await requireCaller(req, res, "hiragana", RATE.hiragana);
+    if (!identity) return;
+
     const text = String(req.body?.text || "");
+    if (text.length > 2000) {
+      res.status(400).json({ error: "変換する文が長すぎます。" });
+      return;
+    }
     const hiragana = await toHiragana(text);
+    res.set("Cache-Control", "private, no-store");
     res.json({ hiragana });
   } catch (error) {
     console.error("[/api/hiragana]", error);
@@ -200,8 +250,11 @@ app.post("/api/hiragana", async (req, res) => {
   }
 });
 
-app.get("/api/session", async (_req, res) => {
+app.get("/api/session", async (req, res) => {
   try {
+    const identity = await requireCaller(req, res, "session", RATE.session);
+    if (!identity) return;
+
     const apiKey = requireGeminiKey();
     const characterMd = readCharacterMarkdown();
     const systemInstruction = buildSystemInstruction(characterMd);
@@ -224,6 +277,7 @@ app.get("/api/session", async (_req, res) => {
 
     const greetingHiragana = await toHiragana(GREETING);
 
+    res.set("Cache-Control", "private, no-store");
     res.json({
       token: token.name,
       model: MODEL,

@@ -3,19 +3,40 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>キャラクタートーク</title>
+    <title>なんでトーク</title>
     <link rel="stylesheet" href="/style.css" />
   </head>
   <body>
     <main class="app">
       <header class="top">
-        <h1>キャラクタートーク</h1>
-        <p class="sub">子どもの質問に、やさしく答えるよ</p>
+        <p class="badge">小学1〜2年生向け</p>
+        <h1>なんでトーク</h1>
+        <p class="sub">「なぜ？」を、やさしく・みじかく・図でも説明するよ</p>
       </header>
 
-      <section class="stage" aria-label="キャラクター">
-        <img id="character" class="character" src="/images/teach.png" alt="キャラクター" />
-        <p id="poseLabel" class="pose-label">pose: teach</p>
+      <section class="stage-grid" aria-label="キャラクターと図解">
+        <div id="characterStage" class="stage character-stage pose-wave">
+          <img
+            id="character"
+            class="character"
+            src="/images/wave.png"
+            alt="キャラクター"
+          />
+          <p id="poseLabel" class="pose-label">pose: wave</p>
+        </div>
+
+        <div class="stage diagram-stage">
+          <div class="diagram-head">
+            <h2>図解</h2>
+            <p id="diagramHint" class="diagram-hint">質問すると、ここに絵が出るよ</p>
+          </div>
+          <div id="diagramPanel" class="diagram-panel empty" aria-live="polite">
+            <div class="diagram-placeholder">
+              <span>まだ図はないよ</span>
+              <small>空・にじ・雨・植物などを話してみてね</small>
+            </div>
+          </div>
+        </div>
       </section>
 
       <section class="controls">

@@ -10,8 +10,10 @@ dotenv.config({ path: ".env.local" });
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 5173);
 const MODEL = process.env.GEMINI_LIVE_MODEL || "gemini-4-live";
+const GREETING =
+  "今日は何が気になったかな？「色々ななぜ」を聞いてね。";
 
-const POSE_NAMES = ["teach", "thumbsup", "clap"];
+const POSE_NAMES = ["wave", "teach", "point", "thumbsup", "clap"];
 
 function requireGeminiKey() {
   const key = process.env.GEMINI_API_KEY?.trim();
@@ -31,11 +33,13 @@ function buildSystemInstruction(characterMd) {
   return `${characterMd}
 
 ## 追加の振る舞い
-- 必ず日本語で話す。
-- 返事は短く、子どもにわかりやすく。先に声で答えを話し始める。
-- 返事の内容に合うときだけ set_pose を1回呼ぶ。pose は teach / thumbsup / clap。
-- 教えているときは teach、ほめるときは thumbsup、すごいねと喜ぶときは clap。
-- ポーズが決まらないときは teach のままでよい。ツール呼び出しのために沈黙しない。
+- 必ず日本語で話す。相手は小学1〜2年生。
+- 返事は短く、たとえは1つまで。同じ説明を二度言わない。
+- 先に声で答えを話し始める。ツール呼び出しのために沈黙しない。
+- set_pose は必要なときだけ1回呼ぶ（NON_BLOCKING）。pose は wave / teach / point / thumbsup / clap。
+- 図で見せるとわかりやすいときは show_diagram を1回呼ぶ（NON_BLOCKING）。話しながら図を出してよい。
+- show_diagram の kind は sky_blue / rainbow / rain / plant / sun / custom から選ぶ。
+- 起動直後はあいさつ文だけを一度話し、wave にする。質問への本編説明はまだしない。
 `;
 }
 
@@ -78,6 +82,7 @@ app.get("/api/session", async (_req, res) => {
       systemInstruction,
       poses: POSE_NAMES,
       voiceName: "Kore",
+      greeting: GREETING,
     });
   } catch (error) {
     console.error("[/api/session]", error);

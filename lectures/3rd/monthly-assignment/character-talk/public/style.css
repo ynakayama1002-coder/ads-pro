@@ -1,12 +1,13 @@
 :root {
-  --bg-top: #fff7e8;
-  --bg-bottom: #e8f4ff;
+  --bg-top: #fff4d8;
+  --bg-bottom: #dff3ff;
   --ink: #243247;
   --soft: #5d6b7c;
   --bubble-user: #2f6fed;
   --bubble-bot: #ffffff;
   --accent: #ff8a4c;
   --line: rgba(36, 50, 71, 0.12);
+  --stage: rgba(255, 255, 255, 0.62);
 }
 
 * {
@@ -20,17 +21,13 @@ body {
   font-family: "Hiragino Maru Gothic ProN", "Yu Gothic", "Segoe UI", sans-serif;
   color: var(--ink);
   background:
-    radial-gradient(circle at 20% 10%, #ffe7c2 0%, transparent 40%),
-    radial-gradient(circle at 90% 0%, #cfe9ff 0%, transparent 35%),
+    radial-gradient(circle at 15% 8%, #ffe3a8 0%, transparent 38%),
+    radial-gradient(circle at 88% 4%, #bfe5ff 0%, transparent 34%),
     linear-gradient(180deg, var(--bg-top), var(--bg-bottom));
 }
 
-body {
-  min-height: 100vh;
-}
-
 .app {
-  width: min(920px, 100%);
+  width: min(1100px, 100%);
   margin: 0 auto;
   padding: 24px 16px 48px;
   display: grid;
@@ -38,9 +35,20 @@ body {
 }
 
 .top h1 {
-  margin: 0;
-  font-size: clamp(1.6rem, 3vw, 2.2rem);
+  margin: 8px 0 0;
+  font-size: clamp(1.8rem, 3.4vw, 2.5rem);
   letter-spacing: 0.02em;
+}
+
+.badge {
+  display: inline-block;
+  margin: 0;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(255, 138, 76, 0.16);
+  color: #c45c20;
+  font-size: 0.85rem;
+  font-weight: 700;
 }
 
 .sub {
@@ -48,28 +56,156 @@ body {
   color: var(--soft);
 }
 
+.stage-grid {
+  display: grid;
+  grid-template-columns: 1.05fr 0.95fr;
+  gap: 14px;
+}
+
 .stage {
+  border: 1px solid var(--line);
+  border-radius: 28px;
+  background: var(--stage);
+  backdrop-filter: blur(8px);
+  overflow: hidden;
+}
+
+.character-stage {
   display: grid;
   justify-items: center;
   gap: 8px;
   padding: 18px;
-  border: 1px solid var(--line);
-  border-radius: 28px;
-  background: rgba(255, 255, 255, 0.55);
-  backdrop-filter: blur(8px);
+  transition: background 0.35s ease, transform 0.25s ease;
+}
+
+.character-stage.pose-wave {
+  background: linear-gradient(180deg, rgba(255, 236, 196, 0.9), rgba(255, 255, 255, 0.55));
+}
+.character-stage.pose-teach {
+  background: linear-gradient(180deg, rgba(214, 236, 255, 0.9), rgba(255, 255, 255, 0.55));
+}
+.character-stage.pose-point {
+  background: linear-gradient(180deg, rgba(214, 255, 230, 0.9), rgba(255, 255, 255, 0.55));
+}
+.character-stage.pose-thumbsup {
+  background: linear-gradient(180deg, rgba(255, 223, 196, 0.95), rgba(255, 255, 255, 0.55));
+}
+.character-stage.pose-clap {
+  background: linear-gradient(180deg, rgba(255, 214, 236, 0.95), rgba(255, 255, 255, 0.55));
+}
+
+.character-stage.pop .character {
+  animation: pop 420ms ease;
+}
+
+@keyframes pop {
+  0% {
+    transform: scale(0.94) translateY(8px);
+  }
+  60% {
+    transform: scale(1.04) translateY(-4px);
+  }
+  100% {
+    transform: scale(1) translateY(0);
+  }
 }
 
 .character {
-  width: min(420px, 100%);
+  width: min(380px, 100%);
   height: auto;
   object-fit: contain;
   filter: drop-shadow(0 18px 30px rgba(36, 50, 71, 0.18));
+  transition: filter 0.2s ease;
 }
 
 .pose-label {
   margin: 0;
   font-size: 0.9rem;
   color: var(--soft);
+}
+
+.diagram-stage {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-height: 420px;
+}
+
+.diagram-head {
+  padding: 16px 18px 8px;
+}
+
+.diagram-head h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.diagram-hint {
+  margin: 4px 0 0;
+  color: var(--soft);
+  font-size: 0.92rem;
+}
+
+.diagram-panel {
+  margin: 0 14px 14px;
+  border-radius: 22px;
+  border: 1px dashed rgba(36, 50, 71, 0.18);
+  background: #fffef8;
+  min-height: 320px;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+
+.diagram-panel.empty {
+  color: var(--soft);
+}
+
+.diagram-placeholder {
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  text-align: center;
+}
+
+.diagram-card {
+  width: min(100%, 420px);
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+}
+
+.diagram-card h3 {
+  margin: 0;
+  font-size: 1.15rem;
+  text-align: center;
+}
+
+.diagram-card .note {
+  margin: 0;
+  color: var(--soft);
+  text-align: center;
+  line-height: 1.5;
+}
+
+.diagram-card svg {
+  width: min(100%, 340px);
+  height: auto;
+}
+
+.diagram-bullets {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+  width: 100%;
+}
+
+.diagram-bullets li {
+  background: #fff7e6;
+  border: 1px solid rgba(36, 50, 71, 0.08);
+  border-radius: 14px;
+  padding: 10px 12px;
 }
 
 .controls {
@@ -112,8 +248,8 @@ button.connected {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  min-height: 180px;
-  max-height: 42vh;
+  min-height: 160px;
+  max-height: 34vh;
   overflow: auto;
   padding: 14px;
   border: 1px solid var(--line);
@@ -122,7 +258,7 @@ button.connected {
 }
 
 .bubble {
-  max-width: min(78%, 520px);
+  max-width: min(78%, 560px);
   padding: 12px 14px;
   border-radius: 18px;
   line-height: 1.5;
@@ -144,12 +280,12 @@ button.connected {
   border-bottom-left-radius: 6px;
 }
 
-@media (max-width: 640px) {
-  .app {
-    padding: 16px 12px 32px;
+@media (max-width: 860px) {
+  .stage-grid {
+    grid-template-columns: 1fr;
   }
 
-  .stage {
-    padding: 12px;
+  .diagram-stage {
+    min-height: 300px;
   }
 }

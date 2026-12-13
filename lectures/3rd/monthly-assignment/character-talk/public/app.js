@@ -365,7 +365,19 @@ function enqueueSpeech(text) {
   if (!line) return Promise.resolve();
   pendingSpeech += 1;
   modelSpeaking = true;
-  const job = speechQueue.then(() => playElevenLabs(line, generation));
+  // 前の読み上げ失敗でキューが止まらないようにする
+  const job = speechQueue
+    .catch(() => {})
+    .then(() => {
+      if (generation !== speakGeneration) return;
+      return playElevenLabs(line, generation);
+    })
+    .catch((error) => {
+      console.error(error);
+      if (generation === speakGeneration) {
+        setStatus(error?.message || "読み上げに失敗しました");
+      }
+    });
   speechQueue = job.finally(() => {
     if (generation !== speakGeneration) return;
     pendingSpeech = Math.max(0, pendingSpeech - 1);
@@ -379,11 +391,19 @@ function enqueueCachedBuffer(audioBuffer) {
   if (!audioBuffer) return Promise.resolve();
   pendingSpeech += 1;
   modelSpeaking = true;
-  const job = speechQueue.then(async () => {
-    if (generation !== speakGeneration) return;
-    modelSpeaking = true;
-    await playBufferWithMouth(audioBuffer);
-  });
+  const job = speechQueue
+    .catch(() => {})
+    .then(async () => {
+      if (generation !== speakGeneration) return;
+      modelSpeaking = true;
+      await playBufferWithMouth(audioBuffer);
+    })
+    .catch((error) => {
+      console.error(error);
+      if (generation === speakGeneration) {
+        setStatus(error?.message || "読み上げに失敗しました");
+      }
+    });
   speechQueue = job.finally(() => {
     if (generation !== speakGeneration) return;
     pendingSpeech = Math.max(0, pendingSpeech - 1);

@@ -9,9 +9,7 @@ dotenv.config({ path: ".env.local" });
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 5173);
-const MODEL =
-  process.env.GEMINI_LIVE_MODEL ||
-  "gemini-2.5-flash-native-audio-preview-12-2025";
+const MODEL = process.env.GEMINI_LIVE_MODEL || "gemini-4-live";
 
 const POSE_NAMES = ["teach", "thumbsup", "clap"];
 
@@ -34,10 +32,10 @@ function buildSystemInstruction(characterMd) {
 
 ## 追加の振る舞い
 - 必ず日本語で話す。
-- 返事は短く、子どもにわかりやすく。
-- 返事をするたびに、必ず set_pose ツールを1回呼ぶ。
-- set_pose の pose は teach / thumbsup / clap のいずれか。
+- 返事は短く、子どもにわかりやすく。先に声で答えを話し始める。
+- 返事の内容に合うときだけ set_pose を1回呼ぶ。pose は teach / thumbsup / clap。
 - 教えているときは teach、ほめるときは thumbsup、すごいねと喜ぶときは clap。
+- ポーズが決まらないときは teach のままでよい。ツール呼び出しのために沈黙しない。
 `;
 }
 

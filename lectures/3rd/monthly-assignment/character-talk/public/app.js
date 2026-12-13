@@ -16,6 +16,7 @@ let mediaStream = null;
 let audioContext = null;
 let processor = null;
 let sourceNode = null;
+let silentGain = null;
 let nextPlayTime = 0;
 let currentPose = "teach";
 let mouthLevel = "closed";
@@ -24,6 +25,7 @@ let userBubble = null;
 let botBubble = null;
 let userTranscript = "";
 let botTranscript = "";
+let modelSpeaking = false;
 
 function setStatus(text) {
   statusEl.textContent = text;
@@ -118,9 +120,17 @@ function downsampleTo16k(float32Array, inputRate) {
   return result;
 }
 
+function rmsOf(float32Array) {
+  let sum = 0;
+  for (let i = 0; i < float32Array.length; i += 1) {
+    sum += float32Array[i] * float32Array[i];
+  }
+  return Math.sqrt(sum / Math.max(float32Array.length, 1));
+}
+
 async function ensureAudioContext() {
   if (!audioContext) {
-    audioContext = new AudioContext({ sampleRate: 48000 });
+    audioContext = new AudioContext();
   }
   if (audioContext.state === "suspended") {
     await audioContext.resume();
@@ -130,9 +140,12 @@ async function ensureAudioContext() {
 
 function playPcm16Base64(base64Audio) {
   if (!audioContext) return;
+  modelSpeaking = true;
   const pcmBuffer = base64ToArrayBuffer(base64Audio);
   const view = new DataView(pcmBuffer);
   const sampleCount = Math.floor(pcmBuffer.byteLength / 2);
+  if (sampleCount <= 0) return;
+
   const floatData = new Float32Array(sampleCount);
   let sumSquares = 0;
   for (let i = 0; i < sampleCount; i += 1) {
@@ -158,10 +171,23 @@ function playPcm16Base64(base64Audio) {
   nextPlayTime = startAt + audioBuffer.duration;
   source.onended = () => {
     if (audioContext.currentTime >= nextPlayTime - 0.05) {
+      modelSpeaking = false;
       mouthLevel = "closed";
       updateCharacterImage();
     }
   };
+}
+
+function parsePoseArgs(fc) {
+  let args = fc.args ?? fc.arguments ?? {};
+  if (typeof args === "string") {
+    try {
+      args = JSON.parse(args);
+    } catch {
+      args = {};
+    }
+  }
+  return args.pose;
 }
 
 function buildSetupMessage(session) {
@@ -187,7 +213,7 @@ function buildSetupMessage(session) {
             {
               name: "set_pose",
               description:
-                "返事の内容に合うキャラクターのポーズを選ぶ。返事のたびに必ず呼ぶ。",
+                "返事の内容に合うキャラクターのポーズを選ぶ。必要なときだけ呼ぶ。",
               parameters: {
                 type: "OBJECT",
                 properties: {
@@ -213,7 +239,7 @@ async function handleToolCall(toolCall) {
   const functionResponses = [];
   for (const fc of toolCall.functionCalls || []) {
     if (fc.name === "set_pose") {
-      const pose = fc.args?.pose || fc.arguments?.pose;
+      const pose = parsePoseArgs(fc);
       if (pose) setPose(pose);
       functionResponses.push({
         id: fc.id,
@@ -243,8 +269,19 @@ function handleServerMessage(message) {
     void handleToolCall(message.toolCall);
   }
 
+  if (message.error) {
+    console.error("Gemini error", message.error);
+    setStatus(message.error.message || "Gemini からエラーが返りました");
+    return;
+  }
+
   const sc = message.serverContent;
   if (!sc) return;
+
+  if (sc.interrupted) {
+    modelSpeaking = false;
+    nextPlayTime = 0;
+  }
 
   if (sc.inputTranscription?.text) {
     const bubble = ensureUserBubble();
@@ -261,13 +298,16 @@ function handleServerMessage(message) {
   const parts = sc.modelTurn?.parts || [];
   for (const part of parts) {
     const inline = part.inlineData;
-    if (inline?.data && String(inline.mimeType || "").includes("audio")) {
+    if (!inline?.data) continue;
+    const mime = String(inline.mimeType || "audio/pcm");
+    if (mime.includes("audio") || !inline.mimeType) {
       playPcm16Base64(inline.data);
     }
   }
 
   if (sc.turnComplete) {
     finishTurnBubbles();
+    modelSpeaking = false;
     mouthLevel = "closed";
     updateCharacterImage();
   }
@@ -278,16 +318,27 @@ async function startMicrophone() {
     audio: {
       echoCancellation: true,
       noiseSuppression: true,
+      autoGainControl: true,
       channelCount: 1,
     },
   });
   const ctx = await ensureAudioContext();
   sourceNode = ctx.createMediaStreamSource(mediaStream);
+  // ScriptProcessor はどこかへ接続しないと動かないが、
+  // destination につなぐとスピーカー経由で自分の声が回り込みやすい。
+  silentGain = ctx.createGain();
+  silentGain.gain.value = 0;
   processor = ctx.createScriptProcessor(4096, 1, 1);
   processor.onaudioprocess = (event) => {
     if (!active || !socket || socket.readyState !== WebSocket.OPEN) return;
+    // キャラが話している間は送らず、自分の再生音声で割り込みにくくする
+    if (modelSpeaking) return;
+
     const input = event.inputBuffer.getChannelData(0);
     const down = downsampleTo16k(input, ctx.sampleRate);
+    // ほぼ無音のチャンクは送らない（ノイズでの誤検出を減らす）
+    if (rmsOf(down) < 0.008) return;
+
     const pcm = floatTo16BitPCM(down);
     socket.send(
       JSON.stringify({
@@ -301,14 +352,17 @@ async function startMicrophone() {
     );
   };
   sourceNode.connect(processor);
-  processor.connect(ctx.destination);
+  processor.connect(silentGain);
+  silentGain.connect(ctx.destination);
 }
 
 function stopMicrophone() {
   processor?.disconnect();
   sourceNode?.disconnect();
+  silentGain?.disconnect();
   processor = null;
   sourceNode = null;
+  silentGain = null;
   mediaStream?.getTracks().forEach((track) => track.stop());
   mediaStream = null;
 }
@@ -322,7 +376,9 @@ async function connect() {
     const session = await res.json();
     if (!res.ok) throw new Error(session.error || "セッション取得に失敗");
 
-    const ws = new WebSocket(`${WS_URL}?access_token=${encodeURIComponent(session.token)}`);
+    const ws = new WebSocket(
+      `${WS_URL}?access_token=${encodeURIComponent(session.token)}`,
+    );
     socket = ws;
 
     await new Promise((resolve, reject) => {
@@ -350,6 +406,7 @@ async function connect() {
 
     ws.addEventListener("close", () => {
       active = false;
+      modelSpeaking = false;
       stopMicrophone();
       connectBtn.disabled = false;
       connectBtn.classList.remove("connected");
@@ -363,10 +420,11 @@ async function connect() {
     connectBtn.disabled = false;
     connectBtn.classList.add("connected");
     connectBtn.textContent = "おわる";
-    setStatus("つながっています。話しかけてください");
+    setStatus(`つながっています（${session.model}）。話しかけてください`);
   } catch (error) {
     console.error(error);
     active = false;
+    modelSpeaking = false;
     stopMicrophone();
     socket?.close();
     socket = null;
@@ -379,6 +437,7 @@ async function connect() {
 
 function disconnect() {
   active = false;
+  modelSpeaking = false;
   stopMicrophone();
   socket?.close();
   socket = null;

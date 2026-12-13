@@ -15,6 +15,14 @@ test("文の区切りまで溜め、区切りで分ける", () => {
   assert.equal(done.rest, "光がちらばるからだよ");
 });
 
+test("読点のあとに十分な長さがあれば先に読む", () => {
+  const soft = takeSpeakableChunks("たとえばね、光がわかれるんだよ", {
+    flush: false,
+  });
+  assert.deepEqual(soft.sentences, ["たとえばね、"]);
+  assert.equal(soft.rest, "光がわかれるんだよ");
+});
+
 test("返事の終わりでは残りの文も読む", () => {
   const flushed = takeSpeakableChunks("わかったかな？", { flush: true });
   assert.deepEqual(flushed.sentences, ["わかったかな？"]);

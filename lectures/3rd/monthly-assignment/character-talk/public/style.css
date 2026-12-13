@@ -276,6 +276,10 @@ button.connected {
   border-bottom-right-radius: 6px;
 }
 
+.bubble.user.listening {
+  opacity: 0.82;
+}
+
 .bubble.bot {
   align-self: flex-start;
   background: var(--bubble-bot);

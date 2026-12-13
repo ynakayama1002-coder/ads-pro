@@ -48,6 +48,12 @@ let poseSetThisTurn = false;
 let fillerPlayedThisTurn = false;
 let fillerTimer = null;
 let lastFillerIndex = -1;
+let interimUserText = "";
+let voiceActive = false;
+let quietMs = 0;
+let audioEndSent = false;
+const FRAME_MS = 4096 / 48000 * 1000; // ScriptProcessor 想定の目安
+const QUIET_END_MS = 550;
 const fillerCache = new Map();
 const activeSources = new Set();
 
@@ -195,8 +201,12 @@ function finishTurnBubbles() {
   botBubble = null;
   userTranscript = "";
   botTranscript = "";
+  interimUserText = "";
   poseSetThisTurn = false;
   fillerPlayedThisTurn = false;
+  voiceActive = false;
+  quietMs = 0;
+  audioEndSent = false;
   clearFillerTimer();
 }
 
@@ -682,8 +692,54 @@ function buildSetupMessage(session) {
       ],
       inputAudioTranscription: {},
       outputAudioTranscription: {},
+      realtimeInputConfig: {
+        automaticActivityDetection: {
+          endOfSpeechSensitivity: "END_SENSITIVITY_HIGH",
+          silenceDurationMs: 500,
+        },
+      },
     },
   };
+}
+
+function sendPcmChunk(float32Array) {
+  if (!socket || socket.readyState !== WebSocket.OPEN) return;
+  const pcm = floatTo16BitPCM(float32Array);
+  socket.send(
+    JSON.stringify({
+      realtimeInput: {
+        audio: {
+          data: arrayBufferToBase64(pcm),
+          mimeType: `audio/pcm;rate=${INPUT_SAMPLE_RATE}`,
+        },
+      },
+    }),
+  );
+}
+
+function sendAudioStreamEnd() {
+  if (!socket || socket.readyState !== WebSocket.OPEN || audioEndSent) return;
+  audioEndSent = true;
+  socket.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
+}
+
+function showListeningPlaceholder() {
+  if (userBubble || greetingInProgress || modelTurnActive) return;
+  const bubble = ensureUserBubble();
+  bubble.textContent = "（きいています…）";
+  bubble.classList.add("listening");
+  setStatus("きいています…");
+}
+
+function renderUserBubble() {
+  if (!userBubble) return;
+  const finalText = userTranscript.trim();
+  const interim = interimUserText.trim();
+  const raw = `${finalText}${interim}` || "（きいています…）";
+  userBubble.textContent = raw;
+  if (interim || !finalText) userBubble.classList.add("listening");
+  else userBubble.classList.remove("listening");
+  if (finalText || interim) scheduleHiragana(userBubble, raw);
 }
 
 function finishGreeting() {
@@ -777,18 +833,34 @@ function handleServerMessage(message, session) {
   const sc = message.serverContent;
   if (!sc) return;
 
+  if (sc.interimInputTranscription?.text) {
+    const startingUserTurn = !userBubble;
+    ensureUserBubble();
+    if (startingUserTurn) {
+      fillerPlayedThisTurn = false;
+      clearFillerTimer();
+    }
+    interimUserText = sc.interimInputTranscription.text;
+    renderUserBubble();
+    if (!modelTurnActive && !greetingInProgress) {
+      setPose("teach", { animate: currentPose !== "teach" });
+      setStatus("きいています…");
+    }
+  }
+
   if (sc.inputTranscription?.text) {
     const startingUserTurn = !userBubble;
-    const bubble = ensureUserBubble();
+    ensureUserBubble();
     if (startingUserTurn) {
       fillerPlayedThisTurn = false;
       clearFillerTimer();
     }
     userTranscript += sc.inputTranscription.text;
-    bubble.textContent = userTranscript;
-    scheduleHiragana(bubble, userTranscript);
+    interimUserText = "";
+    renderUserBubble();
     if (!modelTurnActive && !greetingInProgress) {
       setPose("teach", { animate: currentPose !== "teach" });
+      setStatus("考えています…");
     }
   }
 
@@ -854,24 +926,38 @@ async function startMicrophone() {
   processor.onaudioprocess = (event) => {
     if (!active || !socket || socket.readyState !== WebSocket.OPEN) return;
     if (greetingInProgress || modelTurnActive) return;
-    // 相槌再生中でも、まだ質問の続きがあれば Gemini へ送る
 
     const input = event.inputBuffer.getChannelData(0);
     const down = downsampleTo16k(input, ctx.sampleRate);
     const level = rmsOf(down);
-    if (level < 0.008) return;
+    const frameMs = (down.length / INPUT_SAMPLE_RATE) * 1000 || FRAME_MS;
 
-    const pcm = floatTo16BitPCM(down);
-    socket.send(
-      JSON.stringify({
-        realtimeInput: {
-          audio: {
-            data: arrayBufferToBase64(pcm),
-            mimeType: `audio/pcm;rate=${INPUT_SAMPLE_RATE}`,
-          },
-        },
-      }),
-    );
+    if (level >= 0.008) {
+      if (!voiceActive) {
+        voiceActive = true;
+        audioEndSent = false;
+        showListeningPlaceholder();
+      }
+      quietMs = 0;
+      sendPcmChunk(down);
+      return;
+    }
+
+    // 無音も短く送り続けて、Gemini 側の発話終了検知を早める
+    if (voiceActive) {
+      quietMs += frameMs;
+      sendPcmChunk(down);
+      if (quietMs >= QUIET_END_MS) {
+        voiceActive = false;
+        quietMs = 0;
+        sendAudioStreamEnd();
+        if (!interimUserText && !userTranscript.trim()) {
+          setStatus("考えています…");
+        } else {
+          setStatus("考えています…");
+        }
+      }
+    }
   };
   sourceNode.connect(processor);
   processor.connect(silentGain);

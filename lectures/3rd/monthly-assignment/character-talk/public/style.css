@@ -120,28 +120,23 @@ body {
   filter: drop-shadow(0 14px 24px rgba(36, 50, 71, 0.16));
 }
 
-.pose-label {
-  margin: 0;
-  font-size: 0.82rem;
-  color: var(--soft);
-}
-
+.talk-stage,
 .diagram-stage {
   display: grid;
   grid-template-rows: auto 1fr;
   min-height: 260px;
 }
 
-.diagram-head {
+.panel-head {
   padding: 14px 18px 6px;
 }
 
-.diagram-head h2 {
+.panel-head h2 {
   margin: 0;
   font-size: 1.1rem;
 }
 
-.diagram-hint {
+.panel-hint {
   margin: 4px 0 0;
   color: var(--soft);
   font-size: 0.92rem;
@@ -250,10 +245,10 @@ button.connected {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  min-height: 340px;
-  max-height: 52vh;
+  min-height: 240px;
+  max-height: 46vh;
   overflow: auto;
-  padding: 14px;
+  padding: 8px 14px 14px;
 }
 
 .bubble {

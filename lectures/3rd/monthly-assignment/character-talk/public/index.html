@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>なんでトーク</title>
-    <link rel="stylesheet" href="/style.css?v=3" />
+    <link rel="stylesheet" href="/style.css?v=4" />
   </head>
   <body>
     <main class="app">
@@ -27,16 +27,21 @@
             src="/images/wave.png"
             alt="キャラクター"
           />
-          <p id="poseLabel" class="pose-label">pose: wave</p>
         </div>
 
-        <section id="chat" class="chat stage" aria-live="polite" aria-label="会話"></section>
+        <section class="stage talk-stage" aria-label="トークエリア">
+          <div class="panel-head">
+            <h2>トークエリア</h2>
+            <p class="panel-hint">君の質問と回答が表示されるよ。</p>
+          </div>
+          <section id="chat" class="chat" aria-live="polite" aria-label="会話"></section>
+        </section>
       </section>
 
       <section class="stage diagram-stage" aria-label="図解">
-        <div class="diagram-head">
+        <div class="panel-head">
           <h2>図解</h2>
-          <p id="diagramHint" class="diagram-hint">質問すると、ここに絵が出るよ</p>
+          <p id="diagramHint" class="panel-hint">質問すると、ここに絵が出るよ</p>
         </div>
         <div id="diagramPanel" class="diagram-panel empty" aria-live="polite">
           <div class="diagram-placeholder">
@@ -46,6 +51,6 @@
         </div>
       </section>
     </main>
-    <script type="module" src="/app.js?v=3"></script>
+    <script type="module" src="/app.js?v=4"></script>
   </body>
 </html>

@@ -3,7 +3,6 @@ const WS_URL =
 
 const characterEl = document.getElementById("character");
 const characterStageEl = document.getElementById("characterStage");
-const poseLabelEl = document.getElementById("poseLabel");
 const connectBtn = document.getElementById("connectBtn");
 const statusEl = document.getElementById("status");
 const chatEl = document.getElementById("chat");
@@ -81,13 +80,11 @@ function setPose(pose) {
   if (!POSES.has(pose) || pose === currentPose) {
     if (POSES.has(pose)) {
       currentPose = pose;
-      poseLabelEl.textContent = `pose: ${pose}`;
       updateCharacterImage();
     }
     return;
   }
   currentPose = pose;
-  poseLabelEl.textContent = `pose: ${pose}`;
   characterStageEl.className = `stage character-stage pose-${pose} pop`;
   updateCharacterImage();
   window.setTimeout(() => {

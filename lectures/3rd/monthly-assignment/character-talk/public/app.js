@@ -543,7 +543,10 @@ function settleSpeech() {
     updateCharacterImage();
     flushPendingHiragana();
     // 読み上げが終わるまでマイクを閉じたまま → 相槌/返答中の重なりを防ぐ
-    if (!modelTurnActive && !greetingInProgress) resumeListening();
+    // あいさつ中は finishGreeting 側で再開する（ここでは greetingInProgress がまだ true）
+    if (!modelTurnActive && !greetingInProgress && !waitingForSpokenAnswer) {
+      resumeListening();
+    }
   }
 }
 
@@ -977,7 +980,11 @@ function finishGreeting() {
   lastCompletedBotText = normalizeText(GREETING_FALLBACK);
   botBubble = null;
   botTranscript = "";
-  if (active) void ensureMicrophoneStarted();
+  // あいさつの読み上げ中に pauseListening したまま残ると、質問の音声が送れない
+  if (active) {
+    resumeListening();
+    void ensureMicrophoneStarted();
+  }
 }
 
 async function speakGreetingNow() {
@@ -1280,8 +1287,17 @@ async function connect() {
   greetingInProgress = false;
   greetingDone = false;
   micStarted = false;
+  micHold = false;
+  waitingForSpokenAnswer = false;
+  turnAwaitingClose = false;
+  userTurnOpen = false;
+  voiceNudgeSent = false;
+  pendingDiagram = null;
   lastCompletedBotText = "";
   speechBuffer = "";
+  clearVoiceNudgeTimer();
+  window.clearTimeout(micHoldTimer);
+  micHoldTimer = null;
   try {
     await ensureAudioContext();
     const healthRes = await fetch("/api/health");

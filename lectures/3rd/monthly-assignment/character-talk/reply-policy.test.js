@@ -17,6 +17,7 @@ test("声の答えがあるときだけ図を添える", () => {
     "雲の水が落ちて雨になるよ。",
   );
   assert.equal(hit?.kind, "rain");
+  assert.match(hit?.summary || "", /あめ/);
 });
 
 test("絵にしにくい答えには図を添えない", () => {

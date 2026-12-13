@@ -220,24 +220,49 @@ body {
 }
 
 .diagram-card svg {
-  width: min(100%, 320px);
+  width: min(100%, 480px);
   height: auto;
 }
 
-.diagram-bullets {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: grid;
-  gap: 8px;
-  width: 100%;
+.comic-frame {
+  width: min(100%, 480px);
+  animation: comic-in 0.55s ease-out;
 }
 
-.diagram-bullets li {
+.diagram-summary {
+  margin: 0;
+  width: min(100%, 480px);
+  padding: 12px 14px;
+  border-radius: 14px;
   background: #fff7e6;
   border: 1px solid rgba(36, 50, 71, 0.08);
-  border-radius: 14px;
-  padding: 10px 12px;
+  text-align: center;
+  line-height: 1.55;
+  font-size: 1.02rem;
+  font-weight: 700;
+  animation: comic-in 0.55s ease-out 0.15s both;
+}
+
+.diagram-summary span {
+  display: inline-block;
+  margin-right: 0.45rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: #ff8a4c;
+  color: #fff;
+  font-size: 0.78rem;
+  vertical-align: 0.1em;
+}
+
+@keyframes comic-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 .controls {

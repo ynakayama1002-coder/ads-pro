@@ -6,6 +6,7 @@ import {
   needsSpokenAnswerNudge,
   spokenAnswerNudge,
 } from "./reply-policy.js";
+import { comicForKind } from "./diagrams.js";
 
 const WS_URL =
   "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained";
@@ -59,6 +60,7 @@ let activityOpen = false;
 let answerSpeechStarted = false;
 let diagramShownThisTurn = false;
 let pendingDiagram = null;
+let queuedDiagramReveal = null;
 let diagramGeneration = 0;
 let lastUserQuestion = "";
 let voiceNudgeSent = false;
@@ -242,12 +244,13 @@ function finishTurnBubbles() {
     queueHiraganaAfterSpeech("user", userEl, userDone);
   }
   if (completed) {
-    showDiagramForAnswer({
+    armDiagramReveal({
       question: userDone || lastUserQuestion,
       answer: completed,
     });
   } else {
     pendingDiagram = null;
+    queuedDiagramReveal = null;
   }
   if (greetingInProgress) {
     greetingInProgress = false;
@@ -273,7 +276,8 @@ function finishTurnBubbles() {
   // diagramShownThisTurn は次の beginUserTurn まで残し、描画中の図を消さない
 }
 
-function showDiagramForAnswer({ question, answer } = {}) {
+/** 図の中身だけ用意する。表示は返事の読み上げが終わってから。 */
+function armDiagramReveal({ question, answer } = {}) {
   if (diagramShownThisTurn || greetingInProgress) return;
   const answerText = String(answer ?? botTranscript ?? "").trim();
   if (!answerText && !answerSpeechStarted) return;
@@ -284,24 +288,45 @@ function showDiagramForAnswer({ question, answer } = {}) {
     pendingDiagram || diagramAlongsideAnswer(questionText, answerText || "。");
   if (!args) return;
   pendingDiagram = null;
+  const comic = comicForKind(args.kind);
+  queuedDiagramReveal = {
+    title: args.title || comic.defaultTitle,
+    kind: args.kind,
+    note: args.note || "みてね",
+    summary: args.summary || comic.summary,
+    points: args.points,
+  };
+  // もう読み上げが終わっているときだけ、すぐ出す
+  if (pendingSpeech === 0 && activeSources.size === 0 && !modelTurnActive) {
+    revealQueuedDiagram();
+  } else {
+    diagramHintEl.textContent = "へんじのあと、ずかいを出すよ";
+  }
+}
+
+function revealQueuedDiagram() {
+  if (!queuedDiagramReveal || diagramShownThisTurn || greetingInProgress) return;
+  const args = queuedDiagramReveal;
+  queuedDiagramReveal = null;
   diagramShownThisTurn = true;
   void renderDiagram(args, diagramGeneration);
 }
 
 function queueDiagram(args) {
   if (!args || greetingInProgress) return;
+  const comic = comicForKind(args.kind);
   pendingDiagram = {
-    title: args.title,
+    title: args.title || comic.defaultTitle,
     kind: args.kind,
-    note: args.note,
+    note: args.note || "みてね",
+    summary: args.summary || comic.summary,
     points: args.points,
   };
   if (diagramShownThisTurn) {
-    // すでにフォールバック図が出ていても、ツール指定で上書きしてよい
     diagramShownThisTurn = false;
   }
   if (answerSpeechStarted || String(botTranscript || "").trim()) {
-    showDiagramForAnswer();
+    armDiagramReveal();
   }
 }
 
@@ -325,10 +350,11 @@ function beginUserTurn() {
   clearVoiceNudgeTimer();
   voiceNudgeSent = false;
   pendingDiagram = null;
+  queuedDiagramReveal = null;
   turnAwaitingClose = false;
   waitingForSpokenAnswer = false;
   lastUserQuestion = "";
-  resetDiagramIdle("ずかいなし（ことばでせつめいちゅう）");
+  resetDiagramIdle("へんじがおわると、ここに絵が出るよ");
 }
 
 function sendSpokenAnswerNudge(question) {
@@ -392,7 +418,7 @@ function closeModelTurn() {
   finishTurnBubbles();
   modelTurnActive = false;
   if (!diagramShownThisTurn && diagramPanelEl.classList.contains("empty") && !greetingInProgress) {
-    diagramHintEl.textContent = "ずかいなし（ことばでせつめいちゅう）";
+    diagramHintEl.textContent = "へんじがおわると、ここに絵が出るよ";
   }
   if (
     pendingSpeech === 0 &&
@@ -404,15 +430,16 @@ function closeModelTurn() {
   }
 }
 
-function resetDiagramIdle(message = "ずかいなし（ことばでせつめいちゅう）") {
+function resetDiagramIdle(message = "へんじがおわると、ここに絵が出るよ") {
   diagramGeneration += 1;
   diagramShownThisTurn = false;
+  queuedDiagramReveal = null;
   diagramPanelEl.classList.remove("reveal");
   diagramPanelEl.classList.add("empty");
   diagramPanelEl.innerHTML = `
     <div class="diagram-placeholder">
-      <span>いまはことばでせつめいちゅう</span>
-      <small>空・にじ・雨・植物・太陽の話だと、ここに絵が出るよ</small>
+      <span>へんじがおわると、ここに絵が出るよ</span>
+      <small>空・にじ・雨・植物・太陽の話だと、3コマで見せるよ</small>
     </div>
   `;
   diagramHintEl.textContent = message;
@@ -583,6 +610,8 @@ function settleSpeech() {
     mouthLevel = "closed";
     updateCharacterImage();
     flushPendingHiragana();
+    // 返事の読み上げが終わってから図解を出す
+    if (!greetingInProgress) revealQueuedDiagram();
     // 読み上げが終わるまでマイクを閉じたまま → 相槌/返答中の重なりを防ぐ
     // あいさつ中は finishGreeting 側で再開する（ここでは greetingInProgress がまだ true）
     if (!modelTurnActive && !greetingInProgress && !waitingForSpokenAnswer) {
@@ -743,7 +772,7 @@ function pushSpeechText(delta) {
     void enqueueSpeech(sentence);
     spoke = true;
   }
-  if (spoke) showDiagramForAnswer();
+  if (spoke) armDiagramReveal();
 }
 
 function flushSpeechText() {
@@ -757,7 +786,7 @@ function flushSpeechText() {
     void enqueueSpeech(sentence);
     spoke = true;
   }
-  if (spoke) showDiagramForAnswer();
+  if (spoke) armDiagramReveal();
 }
 
 function parseArgs(fc) {
@@ -772,157 +801,50 @@ function parseArgs(fc) {
   return args;
 }
 
-function svgSkyBlue() {
-  return `
-  <svg viewBox="0 0 320 220" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="空が青い図">
-    <defs>
-      <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#7ec8ff"/>
-        <stop offset="100%" stop-color="#d9f0ff"/>
-      </linearGradient>
-    </defs>
-    <rect width="320" height="220" rx="18" fill="url(#sky)"/>
-    <circle cx="250" cy="55" r="28" fill="#ffd166"/>
-    <g stroke="#fff7c2" stroke-width="4">
-      <line x1="250" y1="12" x2="250" y2="0"/>
-      <line x1="286" y1="55" x2="300" y2="55"/>
-      <line x1="214" y1="55" x2="200" y2="55"/>
-      <line x1="276" y1="30" x2="288" y2="18"/>
-      <line x1="224" y1="30" x2="212" y2="18"/>
-    </g>
-    <circle cx="90" cy="120" r="10" fill="#4aa3ff" opacity="0.85"/>
-    <circle cx="130" cy="150" r="8" fill="#4aa3ff" opacity="0.7"/>
-    <circle cx="160" cy="110" r="7" fill="#4aa3ff" opacity="0.65"/>
-    <path d="M250 83 C210 120, 160 145, 110 165" fill="none" stroke="#fff" stroke-width="3" stroke-dasharray="6 6"/>
-    <text x="24" y="40" fill="#1f3b57" font-size="16" font-family="sans-serif">お日さまの光</text>
-    <text x="24" y="200" fill="#1f3b57" font-size="16" font-family="sans-serif">青い光がちらばる → 空が青く見える</text>
-  </svg>`;
-}
-
-function svgRainbow() {
-  return `
-  <svg viewBox="0 0 320 220" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="にじの図">
-    <rect width="320" height="220" rx="18" fill="#eaf7ff"/>
-    <path d="M40 170 A120 120 0 0 1 280 170" fill="none" stroke="#ff5c5c" stroke-width="10"/>
-    <path d="M50 170 A110 110 0 0 1 270 170" fill="none" stroke="#ff9f43" stroke-width="10"/>
-    <path d="M60 170 A100 100 0 0 1 260 170" fill="none" stroke="#f6e58d" stroke-width="10"/>
-    <path d="M70 170 A90 90 0 0 1 250 170" fill="none" stroke="#7bed9f" stroke-width="10"/>
-    <path d="M80 170 A80 80 0 0 1 240 170" fill="none" stroke="#70a1ff" stroke-width="10"/>
-    <path d="M90 170 A70 70 0 0 1 230 170" fill="none" stroke="#a55eea" stroke-width="10"/>
-    <text x="70" y="205" fill="#1f3b57" font-size="16" font-family="sans-serif">光がわかれて、いろが見えるよ</text>
-  </svg>`;
-}
-
-function svgRain() {
-  return `
-  <svg viewBox="0 0 320 220" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="雨の図">
-    <rect width="320" height="220" rx="18" fill="#e8f1ff"/>
-    <ellipse cx="160" cy="70" rx="78" ry="36" fill="#9bb7d4"/>
-    <ellipse cx="120" cy="78" rx="46" ry="24" fill="#b7cbe0"/>
-    <ellipse cx="200" cy="78" rx="50" ry="26" fill="#b7cbe0"/>
-    <g stroke="#5dade2" stroke-width="4" stroke-linecap="round">
-      <line x1="110" y1="120" x2="100" y2="150"/>
-      <line x1="145" y1="125" x2="135" y2="160"/>
-      <line x1="180" y1="120" x2="170" y2="155"/>
-      <line x1="215" y1="128" x2="205" y2="162"/>
-    </g>
-    <text x="70" y="200" fill="#1f3b57" font-size="16" font-family="sans-serif">くもの水が、あめになっておちる</text>
-  </svg>`;
-}
-
-function svgPlant() {
-  return `
-  <svg viewBox="0 0 320 220" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="植物の図">
-    <rect width="320" height="220" rx="18" fill="#f3fff3"/>
-    <rect x="145" y="110" width="12" height="70" rx="6" fill="#2ecc71"/>
-    <ellipse cx="120" cy="120" rx="28" ry="16" fill="#58d68d"/>
-    <ellipse cx="185" cy="115" rx="30" ry="16" fill="#58d68d"/>
-    <circle cx="250" cy="50" r="24" fill="#f7dc6f"/>
-    <rect x="40" y="178" width="240" height="18" rx="8" fill="#d5a36a"/>
-    <text x="55" y="50" fill="#1f3b57" font-size="15" font-family="sans-serif">お日さま</text>
-    <text x="55" y="205" fill="#1f3b57" font-size="15" font-family="sans-serif">水と光で、植物は育つよ</text>
-  </svg>`;
-}
-
-function svgSun() {
-  return `
-  <svg viewBox="0 0 320 220" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="太陽の図">
-    <rect width="320" height="220" rx="18" fill="#fff6df"/>
-    <circle cx="160" cy="100" r="42" fill="#f6c945"/>
-    <g stroke="#f39c12" stroke-width="6" stroke-linecap="round">
-      <line x1="160" y1="30" x2="160" y2="12"/>
-      <line x1="160" y1="188" x2="160" y2="206"/>
-      <line x1="90" y1="100" x2="70" y2="100"/>
-      <line x1="230" y1="100" x2="250" y2="100"/>
-      <line x1="108" y1="48" x2="94" y2="34"/>
-      <line x1="212" y1="48" x2="226" y2="34"/>
-      <line x1="108" y1="152" x2="94" y2="166"/>
-      <line x1="212" y1="152" x2="226" y2="166"/>
-    </g>
-    <text x="80" y="205" fill="#1f3b57" font-size="16" font-family="sans-serif">あたたかい光と明るさの元だよ</text>
-  </svg>`;
-}
-
-function paintDiagramCard({ title, kind, note, points }) {
-  const map = {
-    sky_blue: svgSkyBlue,
-    rainbow: svgRainbow,
-    rain: svgRain,
-    plant: svgPlant,
-    sun: svgSun,
-  };
-  const svg = map[kind] ? map[kind]() : svgRain();
-  const list = Array.isArray(points)
-    ? points.filter(Boolean).slice(0, 4)
-    : [];
+function paintDiagramCard({ title, kind, summary }) {
+  const comic = comicForKind(kind);
+  const svg = comic.svg();
+  const line = summary || comic.summary;
   setPose("point", { animate: true });
   diagramPanelEl.classList.remove("empty");
   diagramPanelEl.classList.remove("reveal");
   void diagramPanelEl.offsetWidth;
   diagramPanelEl.classList.add("reveal");
   diagramPanelEl.innerHTML = `
-    <div class="diagram-card">
-      <p class="diagram-badge">ずかいあり</p>
-      <h3>${escapeHtml(title || "ずかい")}</h3>
-      ${svg}
-      ${
-        list.length
-          ? `<ul class="diagram-bullets">${list
-              .map((item) => `<li>${escapeHtml(item)}</li>`)
-              .join("")}</ul>`
-          : ""
-      }
-      ${note ? `<p class="note">${escapeHtml(note)}</p>` : ""}
+    <div class="diagram-card comic-card">
+      <p class="diagram-badge">ずかいあり（3コマ）</p>
+      <h3>${escapeHtml(title || comic.defaultTitle)}</h3>
+      <div class="comic-frame">${svg}</div>
+      <p class="diagram-summary"><span>つまり</span>${escapeHtml(line)}</p>
     </div>
   `;
-  diagramHintEl.textContent = `ずかいあり：${title || "せつめいのず"}`;
+  diagramHintEl.textContent = `ずかいあり：${title || comic.defaultTitle}`;
 }
 
-async function renderDiagram({ title, kind, note, points }, generation = diagramGeneration) {
-  const list = Array.isArray(points)
-    ? points.filter(Boolean).slice(0, 4)
-    : [];
-  // ひらがな変換を待たず、先に図を出す（変換待ちで図が消えるのを防ぐ）
+async function renderDiagram(
+  { title, kind, summary, note },
+  generation = diagramGeneration,
+) {
+  const comic = comicForKind(kind);
+  const rawSummary = summary || note || comic.summary;
+  // ひらがな変換を待たず、先に図を出す
   paintDiagramCard({
-    title: title || "ずかい",
+    title: title || comic.defaultTitle,
     kind,
-    note: note || "",
-    points: list,
+    summary: rawSummary,
   });
   diagramShownThisTurn = true;
 
   try {
-    const [titleHira, noteHira, ...pointHira] = await Promise.all([
-      toHiragana(title || "ずかい"),
-      note ? toHiragana(note) : Promise.resolve(""),
-      ...list.map((item) => toHiragana(item)),
+    const [titleHira, summaryHira] = await Promise.all([
+      toHiragana(title || comic.defaultTitle),
+      toHiragana(rawSummary),
     ]);
     if (generation !== diagramGeneration) return;
     paintDiagramCard({
-      title: titleHira || title || "ずかい",
+      title: titleHira || title || comic.defaultTitle,
       kind,
-      note: noteHira || note || "",
-      points: pointHira.length ? pointHira : list,
+      summary: summaryHira || rawSummary,
     });
   } catch (error) {
     console.error(error);
@@ -1248,6 +1170,7 @@ function handleServerMessage(message, session) {
     } else if (micHold && userTranscript.trim()) {
       // 話し終わり通知の直後。質問は残し、返事待ちを続ける
       pendingDiagram = null;
+      queuedDiagramReveal = null;
       speechBuffer = "";
     } else {
       clearFillerTimer();
@@ -1255,6 +1178,7 @@ function handleServerMessage(message, session) {
       turnAwaitingClose = false;
       waitingForSpokenAnswer = false;
       pendingDiagram = null;
+      queuedDiagramReveal = null;
       cancelSpeech();
       modelTurnActive = false;
       resumeListening();

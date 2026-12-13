@@ -146,8 +146,9 @@ app.post("/api/speak", async (req, res) => {
       return;
     }
 
+    // 品質優先: 低遅延最適化は外し、日本語の読み正規化を有効にする
     const elevenRes = await fetch(
-      `https://api.elevenlabs.io/v1/text-to-speech/${voiceId}/stream?output_format=mp3_44100_128&optimize_streaming_latency=3`,
+      `https://api.elevenlabs.io/v1/text-to-speech/${voiceId}?output_format=mp3_44100_128`,
       {
         method: "POST",
         headers: {
@@ -159,8 +160,15 @@ app.post("/api/speak", async (req, res) => {
           text,
           model_id: ELEVEN_MODEL,
           language_code: "ja",
+          apply_language_text_normalization: true,
+          voice_settings: {
+            stability: 0.55,
+            similarity_boost: 0.8,
+            style: 0.0,
+            use_speaker_boost: true,
+          },
         }),
-        signal: AbortSignal.timeout(20000),
+        signal: AbortSignal.timeout(25000),
       },
     );
 

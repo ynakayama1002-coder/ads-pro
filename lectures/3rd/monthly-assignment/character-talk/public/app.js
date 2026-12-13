@@ -1,4 +1,4 @@
-import { takeSpeakableChunks } from "./speech-text.js";
+import { takeSpeakableChunks, prepareSpeakText } from "./speech-text.js";
 import { suggestPoseFromText } from "./pose.js";
 import { FILLER_PHRASES, pickFillerPhrase } from "./fillers.js";
 import { suggestDiagramFromText } from "./diagram-fallback.js";
@@ -57,6 +57,8 @@ let diagramShownThisTurn = false;
 let fillerToken = 0;
 let pendingUserHiragana = null;
 let pendingBotHiragana = null;
+let micHold = false;
+let micHoldTimer = null;
 const FRAME_MS = 4096 / 48000 * 1000; // ScriptProcessor 想定の目安
 const QUIET_END_MS = 550;
 const fillerCache = new Map();
@@ -386,12 +388,39 @@ function cancelSpeech() {
   stopPlayback();
 }
 
+function pauseListening() {
+  micHold = true;
+  voiceActive = false;
+  quietMs = 0;
+  sendAudioStreamEnd();
+  window.clearTimeout(micHoldTimer);
+  // 返事が来ないときのために、長く閉じたままにしない
+  micHoldTimer = window.setTimeout(() => {
+    if (!active || greetingInProgress) return;
+    if (pendingSpeech > 0 || modelTurnActive) return;
+    resumeListening();
+  }, 18000);
+}
+
+function resumeListening() {
+  window.clearTimeout(micHoldTimer);
+  micHoldTimer = null;
+  if (!active || greetingInProgress) return;
+  micHold = false;
+  voiceActive = false;
+  quietMs = 0;
+  audioEndSent = false;
+  if (greetingDone) setStatus("マイクに話しかけてください");
+}
+
 function settleSpeech() {
   if (pendingSpeech === 0 && activeSources.size === 0) {
     modelSpeaking = false;
     mouthLevel = "closed";
     updateCharacterImage();
     flushPendingHiragana();
+    // 読み上げが終わるまでマイクを閉じたまま → 相槌/返答中の重なりを防ぐ
+    if (!modelTurnActive && !greetingInProgress) resumeListening();
   }
 }
 
@@ -437,10 +466,11 @@ async function playElevenLabs(text, generation) {
 
 function enqueueSpeech(text) {
   const generation = speakGeneration;
-  const line = String(text || "").trim();
+  const line = prepareSpeakText(text);
   if (!line) return Promise.resolve();
   pendingSpeech += 1;
   modelSpeaking = true;
+  pauseListening();
   // 前の読み上げ失敗でキューが止まらないようにする
   const job = speechQueue
     .catch(() => {})
@@ -540,6 +570,7 @@ function pushSpeechText(delta) {
   for (const sentence of taken.sentences) {
     answerSpeechStarted = true;
     fillerPlayedThisTurn = true;
+    pauseListening();
     stopFillerPlayback();
     void enqueueSpeech(sentence);
   }
@@ -550,6 +581,7 @@ function flushSpeechText() {
   speechBuffer = taken.rest;
   for (const sentence of taken.sentences) {
     answerSpeechStarted = true;
+    pauseListening();
     stopFillerPlayback();
     void enqueueSpeech(sentence);
   }
@@ -933,9 +965,10 @@ function handleServerMessage(message, session) {
     renderUserBubble();
     maybeShowDiagramFallback(userTranscript);
     if (!modelTurnActive && !greetingInProgress) {
+      // 考え中〜返答中はマイクを閉じ、相槌や環境音の重なりを防ぐ
+      pauseListening();
       setPose("teach", { animate: currentPose !== "teach" });
       setStatus("考えています…");
-      // ツール待ちの前から短い相槌を鳴らし、本編到着までの空白を埋める
       playFillerNow();
     }
   }
@@ -962,6 +995,7 @@ function handleServerMessage(message, session) {
       fillerPlayedThisTurn = true;
       if (!modelTurnActive) {
         poseSetThisTurn = false;
+        pauseListening();
         stopFillerPlayback();
         setStatus("へんじを用意中…");
       }
@@ -978,9 +1012,13 @@ function handleServerMessage(message, session) {
 
   // Gemini Live の音声データは捨てる。文字だけを ElevenLabs で読む。
   if (sc.interrupted && !greetingInProgress) {
-    clearFillerTimer();
-    cancelSpeech();
-    modelTurnActive = false;
+    // マイクを閉じている間の interrupted は環境音由来が多いので無視する
+    if (!micHold) {
+      clearFillerTimer();
+      cancelSpeech();
+      modelTurnActive = false;
+      resumeListening();
+    }
   } else if (sc.generationComplete || sc.turnComplete) {
     flushSpeechText();
   }
@@ -990,6 +1028,10 @@ function handleServerMessage(message, session) {
     modelTurnActive = false;
     if (!diagramShownThisTurn && !greetingInProgress) {
       diagramHintEl.textContent = "ずかいなし（ことばでせつめいちゅう）";
+    }
+    // まだ読み上げ中ならマイクは閉じたまま（settleSpeech で再開）
+    if (pendingSpeech === 0 && activeSources.size === 0 && !greetingInProgress) {
+      resumeListening();
     }
   }
 }
@@ -1010,7 +1052,7 @@ async function startMicrophone() {
   processor = ctx.createScriptProcessor(4096, 1, 1);
   processor.onaudioprocess = (event) => {
     if (!active || !socket || socket.readyState !== WebSocket.OPEN) return;
-    if (greetingInProgress || modelTurnActive) return;
+    if (greetingInProgress || modelTurnActive || micHold) return;
 
     const input = event.inputBuffer.getChannelData(0);
     const down = downsampleTo16k(input, ctx.sampleRate);
@@ -1035,12 +1077,8 @@ async function startMicrophone() {
       if (quietMs >= QUIET_END_MS) {
         voiceActive = false;
         quietMs = 0;
-        sendAudioStreamEnd();
-        if (!interimUserText && !userTranscript.trim()) {
-          setStatus("考えています…");
-        } else {
-          setStatus("考えています…");
-        }
+        pauseListening();
+        setStatus("考えています…");
       }
     }
   };
@@ -1194,6 +1232,9 @@ async function connect() {
 
 function disconnect() {
   active = false;
+  micHold = false;
+  window.clearTimeout(micHoldTimer);
+  micHoldTimer = null;
   modelTurnActive = false;
   greetingInProgress = false;
   greetingDone = true;

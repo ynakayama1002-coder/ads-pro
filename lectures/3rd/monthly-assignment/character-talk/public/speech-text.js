@@ -1,6 +1,5 @@
 const SPEAKABLE = /[0-9A-Za-z\u3040-\u30ff\u4e00-\u9fff]/;
 const HARD_BOUNDARY = /[。！？!?\n]+/;
-const SOFT_MIN = 5;
 
 export function takeSpeakableChunks(buffer, { flush = false } = {}) {
   const sentences = [];
@@ -14,16 +13,6 @@ export function takeSpeakableChunks(buffer, { flush = false } = {}) {
     if (sentence && SPEAKABLE.test(sentence)) sentences.push(sentence);
   }
 
-  // 「、」のあとに十分な長さがあれば先に読む（最初の一声を早める）
-  if (!flush) {
-    const soft = rest.lastIndexOf("、");
-    if (soft >= SOFT_MIN - 1) {
-      const sentence = rest.slice(0, soft + 1).trim();
-      rest = rest.slice(soft + 1);
-      if (sentence && SPEAKABLE.test(sentence)) sentences.push(sentence);
-    }
-  }
-
   if (flush) {
     const tail = rest.trim();
     rest = "";
@@ -31,4 +20,14 @@ export function takeSpeakableChunks(buffer, { flush = false } = {}) {
   }
 
   return { sentences, rest };
+}
+
+/** ElevenLabs 向けに読みやすく整える（表示用テキストは変えない） */
+export function prepareSpeakText(text) {
+  return String(text || "")
+    .replace(/\s+/g, "")
+    .replace(/[「」『』]/g, "")
+    .replace(/…+/g, "。")
+    .replace(/、+/g, "、")
+    .trim();
 }

@@ -87,16 +87,15 @@ function buildSystemInstruction(characterMd) {
 
 ## 追加の振る舞い
 - 必ず日本語で話す。相手は小学1〜2年生。
-- 返事は短く、たとえは1つまで。同じ説明を二度言わない。
-- 文の終わりは「。」「？」「！」にする。最初の一文をすぐ出す。
-- 相槌（うんうん、そうだね、なるほど等）はアプリが先に流す。返事の一言目は本編から始める。
-- ツール呼び出しのために長い沈黙をしない。
-- 返事のたびに、話し始める前に set_pose を必ず1回呼ぶ（NON_BLOCKING）。スキップしない。
-- set_pose の pose は wave / teach / point / thumbsup / clap。内容に合わせて毎回選び直す。
-- ほめる文がある返事は thumbsup、図を出す返事は point、ふつうの説明は teach、大喜びは clap。
-- 図で見せるとわかりやすいときは show_diagram を1回呼ぶ（NON_BLOCKING）。話しながら図を出してよい。
-- show_diagram の kind は sky_blue / rainbow / rain / plant / sun / custom から選ぶ。
-- 起動直後はあいさつ文だけを一度話し、wave にする。質問への本編説明はまだしない。
+- 返事は短く（2〜3文）、たとえは1つまで。同じ説明を二度言わない。
+- 文の終わりは「。」「？」「！」にする。最初の一文をすぐ出す。ツールの前に沈黙しない。
+- 相槌（うん、そうだね、なるほど等）はアプリが先に流す。返事の一言目は本編から始める。
+- ポーズ用ツールは呼ばない（アプリ側で切り替える）。
+- 空・にじ・雨・あめ・くも・植物・太陽の話では、返事の早い段階で show_diagram を必ず1回呼ぶ（NON_BLOCKING）。
+- 雨・あめの話は kind を rain にする。にじは rainbow、空の青は sky_blue。
+- 気持ち・言葉など絵にしにくい話では show_diagram を呼ばない。
+- 返事テキストは漢字かな交じりの自然な日本語。全部ひらがなにはしない。
+- 起動直後はあいさつ文だけを一度話す。質問への本編説明はまだしない。
 `;
 }
 
@@ -147,6 +146,7 @@ app.post("/api/speak", async (req, res) => {
       return;
     }
 
+    // 品質優先: 低遅延最適化は外し、日本語の読み正規化を有効にする
     const elevenRes = await fetch(
       `https://api.elevenlabs.io/v1/text-to-speech/${voiceId}?output_format=mp3_44100_128`,
       {
@@ -160,8 +160,15 @@ app.post("/api/speak", async (req, res) => {
           text,
           model_id: ELEVEN_MODEL,
           language_code: "ja",
+          apply_language_text_normalization: true,
+          voice_settings: {
+            stability: 0.55,
+            similarity_boost: 0.8,
+            style: 0.0,
+            use_speaker_boost: true,
+          },
         }),
-        signal: AbortSignal.timeout(20000),
+        signal: AbortSignal.timeout(25000),
       },
     );
 

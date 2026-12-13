@@ -15,6 +15,19 @@ test("文の区切りまで溜め、区切りで分ける", () => {
   assert.equal(done.rest, "光がちらばるからだよ");
 });
 
+test("読点だけではまだ読まない（精度優先）", () => {
+  const soft = takeSpeakableChunks("たとえばね、光がわかれるんだよ", {
+    flush: false,
+  });
+  assert.deepEqual(soft.sentences, []);
+  assert.equal(soft.rest, "たとえばね、光がわかれるんだよ");
+});
+
+test("読み上げ用テキストは引用符を外す", async () => {
+  const { prepareSpeakText } = await import("./public/speech-text.js");
+  assert.equal(prepareSpeakText("『いろいろなぜ』を聞いてね。"), "いろいろなぜを聞いてね。");
+});
+
 test("返事の終わりでは残りの文も読む", () => {
   const flushed = takeSpeakableChunks("わかったかな？", { flush: true });
   assert.deepEqual(flushed.sentences, ["わかったかな？"]);

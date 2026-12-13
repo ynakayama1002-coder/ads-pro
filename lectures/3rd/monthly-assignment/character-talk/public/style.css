@@ -161,6 +161,33 @@ body {
   padding: 16px;
 }
 
+.diagram-panel.reveal {
+  animation: diagram-pop 0.45s ease-out;
+}
+
+@keyframes diagram-pop {
+  from {
+    opacity: 0.35;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.diagram-badge {
+  display: inline-block;
+  margin: 0 0 0.35rem;
+  padding: 0.15rem 0.45rem;
+  border-radius: 6px;
+  background: #ffe08a;
+  color: #5a3d00;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
 .diagram-panel.empty {
   color: var(--soft);
 }
@@ -274,6 +301,10 @@ button.connected {
   background: var(--bubble-user);
   color: #fff;
   border-bottom-right-radius: 6px;
+}
+
+.bubble.user.listening {
+  opacity: 0.82;
 }
 
 .bubble.bot {

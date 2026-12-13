@@ -1,9 +1,7 @@
 export const FILLER_PHRASES = [
-  "うんうん。",
-  "そうだね。",
-  "いい質問だね。",
+  "うん。",
   "なるほど。",
-  "ちょっと考えてみるね。",
+  "そうだね。",
 ];
 
 export function pickFillerPhrase(phrases, lastIndex = -1) {

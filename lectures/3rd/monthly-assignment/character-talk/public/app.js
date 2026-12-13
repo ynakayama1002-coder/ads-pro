@@ -48,8 +48,6 @@ let poseSetThisTurn = false;
 let fillerPlayedThisTurn = false;
 let fillerTimer = null;
 let lastFillerIndex = -1;
-let userMicActive = false;
-let lastMicVoiceAt = 0;
 const fillerCache = new Map();
 const activeSources = new Set();
 
@@ -199,7 +197,6 @@ function finishTurnBubbles() {
   botTranscript = "";
   poseSetThisTurn = false;
   fillerPlayedThisTurn = false;
-  userMicActive = false;
   clearFillerTimer();
 }
 
@@ -413,18 +410,19 @@ function enqueueCachedBuffer(audioBuffer) {
 }
 
 async function prefetchFillers() {
+  // 一度にたくさん呼ぶと ElevenLabs が 429 になりやすいので、1つずつ用意する
   await ensureAudioContext();
-  await Promise.all(
-    FILLER_PHRASES.map(async (text) => {
-      if (fillerCache.has(text)) return;
-      try {
-        const buffer = await fetchSpeechBuffer(text);
-        fillerCache.set(text, buffer);
-      } catch (error) {
-        console.error("filler prefetch", text, error);
-      }
-    }),
-  );
+  for (const text of FILLER_PHRASES) {
+    if (fillerCache.has(text)) continue;
+    try {
+      const buffer = await fetchSpeechBuffer(text);
+      fillerCache.set(text, buffer);
+    } catch (error) {
+      console.error("filler prefetch", text, error);
+      // 残りは会話中に都度作る
+      break;
+    }
+  }
 }
 
 function clearFillerTimer() {
@@ -453,17 +451,6 @@ function playFillerNow() {
   const cached = fillerCache.get(picked.text);
   if (cached) void enqueueCachedBuffer(cached);
   else void enqueueSpeech(picked.text);
-}
-
-function scheduleFillerAfterUserSpeech() {
-  if (!greetingDone || greetingInProgress || fillerPlayedThisTurn) return;
-  if (modelTurnActive || modelSpeaking) return;
-  if (normalizeText(userTranscript).length < 3) return;
-  clearFillerTimer();
-  fillerTimer = window.setTimeout(() => {
-    fillerTimer = null;
-    playFillerNow();
-  }, 480);
 }
 
 function pushSpeechText(delta) {
@@ -803,7 +790,6 @@ function handleServerMessage(message, session) {
     if (!modelTurnActive && !greetingInProgress) {
       setPose("teach", { animate: currentPose !== "teach" });
     }
-    scheduleFillerAfterUserSpeech();
   }
 
   if (sc.outputTranscription?.text) {
@@ -867,27 +853,12 @@ async function startMicrophone() {
   processor = ctx.createScriptProcessor(4096, 1, 1);
   processor.onaudioprocess = (event) => {
     if (!active || !socket || socket.readyState !== WebSocket.OPEN) return;
-    if (greetingInProgress) return;
+    if (greetingInProgress || modelTurnActive) return;
+    // 相槌再生中でも、まだ質問の続きがあれば Gemini へ送る
 
     const input = event.inputBuffer.getChannelData(0);
     const down = downsampleTo16k(input, ctx.sampleRate);
     const level = rmsOf(down);
-    const now = Date.now();
-
-    if (level >= 0.008) {
-      userMicActive = true;
-      lastMicVoiceAt = now;
-    } else if (
-      userMicActive &&
-      now - lastMicVoiceAt > 420 &&
-      !modelSpeaking &&
-      !modelTurnActive
-    ) {
-      userMicActive = false;
-      scheduleFillerAfterUserSpeech();
-    }
-
-    if (modelSpeaking || modelTurnActive) return;
     if (level < 0.008) return;
 
     const pcm = floatTo16BitPCM(down);

@@ -1,7 +1,11 @@
 import { takeSpeakableChunks, prepareSpeakText } from "./speech-text.js";
 import { suggestPoseFromText } from "./pose.js";
 import { FILLER_PHRASES, pickFillerPhrase } from "./fillers.js";
-import { suggestDiagramFromText } from "./diagram-fallback.js";
+import {
+  diagramAlongsideAnswer,
+  needsSpokenAnswerNudge,
+  spokenAnswerNudge,
+} from "./reply-policy.js";
 
 const WS_URL =
   "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained";
@@ -51,16 +55,26 @@ let lastFillerIndex = -1;
 let interimUserText = "";
 let voiceActive = false;
 let quietMs = 0;
-let audioEndSent = false;
+let activityOpen = false;
 let answerSpeechStarted = false;
 let diagramShownThisTurn = false;
+let pendingDiagram = null;
+let diagramGeneration = 0;
+let lastUserQuestion = "";
+let voiceNudgeSent = false;
+let voiceNudgeTimer = null;
+let turnAwaitingClose = false;
+let waitingForSpokenAnswer = false;
+let userTurnOpen = false;
+const VOICE_NUDGE_WAIT_MS = 700;
 let fillerToken = 0;
 let pendingUserHiragana = null;
 let pendingBotHiragana = null;
 let micHold = false;
 let micHoldTimer = null;
 const FRAME_MS = 4096 / 48000 * 1000; // ScriptProcessor 想定の目安
-const QUIET_END_MS = 550;
+const QUIET_END_MS = 700;
+const VOICE_LEVEL = 0.004;
 const fillerCache = new Map();
 const activeSources = new Set();
 const fillerSources = new Set();
@@ -223,8 +237,18 @@ function finishTurnBubbles() {
       queueHiraganaAfterSpeech("bot", botEl, completed);
     }
   }
-  if (userDone) queueHiraganaAfterSpeech("user", userEl, userDone);
-  maybeShowDiagramFallback(`${userDone}\n${completed}`);
+  if (userDone) {
+    lastUserQuestion = userDone;
+    queueHiraganaAfterSpeech("user", userEl, userDone);
+  }
+  if (completed) {
+    showDiagramForAnswer({
+      question: userDone || lastUserQuestion,
+      answer: completed,
+    });
+  } else {
+    pendingDiagram = null;
+  }
   if (greetingInProgress) {
     greetingInProgress = false;
     void ensureMicrophoneStarted();
@@ -241,21 +265,147 @@ function finishTurnBubbles() {
   poseSetThisTurn = false;
   fillerPlayedThisTurn = false;
   answerSpeechStarted = false;
-  diagramShownThisTurn = false;
+  waitingForSpokenAnswer = false;
+  userTurnOpen = false;
   voiceActive = false;
   quietMs = 0;
-  audioEndSent = false;
   clearFillerTimer();
+  // diagramShownThisTurn は次の beginUserTurn まで残し、描画中の図を消さない
 }
 
-function maybeShowDiagramFallback(sourceText) {
+function showDiagramForAnswer({ question, answer } = {}) {
   if (diagramShownThisTurn || greetingInProgress) return;
-  const suggestion = suggestDiagramFromText(sourceText);
-  if (!suggestion) return;
-  void renderDiagram(suggestion);
+  const answerText = String(answer ?? botTranscript ?? "").trim();
+  if (!answerText && !answerSpeechStarted) return;
+  const questionText = String(
+    question ?? userTranscript ?? lastUserQuestion ?? "",
+  ).trim();
+  const args =
+    pendingDiagram || diagramAlongsideAnswer(questionText, answerText || "。");
+  if (!args) return;
+  pendingDiagram = null;
+  diagramShownThisTurn = true;
+  void renderDiagram(args, diagramGeneration);
+}
+
+function queueDiagram(args) {
+  if (!args || greetingInProgress) return;
+  pendingDiagram = {
+    title: args.title,
+    kind: args.kind,
+    note: args.note,
+    points: args.points,
+  };
+  if (diagramShownThisTurn) {
+    // すでにフォールバック図が出ていても、ツール指定で上書きしてよい
+    diagramShownThisTurn = false;
+  }
+  if (answerSpeechStarted || String(botTranscript || "").trim()) {
+    showDiagramForAnswer();
+  }
+}
+
+function clearVoiceNudgeTimer() {
+  if (!voiceNudgeTimer) return;
+  window.clearTimeout(voiceNudgeTimer);
+  voiceNudgeTimer = null;
+}
+
+function isVoiceNudgeEcho(text) {
+  const value = String(text || "");
+  return value.includes("show_diagram") && value.includes("声で2文以内");
+}
+
+function beginUserTurn() {
+  if (userTurnOpen) return;
+  userTurnOpen = true;
+  fillerPlayedThisTurn = false;
+  answerSpeechStarted = false;
+  clearFillerTimer();
+  clearVoiceNudgeTimer();
+  voiceNudgeSent = false;
+  pendingDiagram = null;
+  turnAwaitingClose = false;
+  waitingForSpokenAnswer = false;
+  lastUserQuestion = "";
+  resetDiagramIdle("ずかいなし（ことばでせつめいちゅう）");
+}
+
+function sendSpokenAnswerNudge(question) {
+  if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+  voiceNudgeSent = true;
+  waitingForSpokenAnswer = true;
+  modelTurnActive = true;
+  pauseListening();
+  setStatus("へんじを用意中…");
+  socket.send(
+    JSON.stringify({
+      clientContent: {
+        turns: [
+          {
+            role: "user",
+            parts: [{ text: spokenAnswerNudge(question) }],
+          },
+        ],
+        turnComplete: true,
+      },
+    }),
+  );
+  return true;
+}
+
+function scheduleSpokenAnswerNudge() {
+  if (voiceNudgeTimer || voiceNudgeSent) return;
+  const snapshot = () =>
+    needsSpokenAnswerNudge({
+      userText: userTranscript,
+      answerText: botTranscript,
+      answerStarted: answerSpeechStarted || pendingSpeech > 0,
+      alreadyNudged: voiceNudgeSent,
+      greeting: greetingInProgress,
+    });
+  if (!snapshot()) return;
+  const question = userTranscript.trim();
+  turnAwaitingClose = true;
+  waitingForSpokenAnswer = true;
+  pauseListening();
+  voiceNudgeTimer = window.setTimeout(() => {
+    voiceNudgeTimer = null;
+    if (snapshot()) {
+      turnAwaitingClose = false;
+      if (!sendSpokenAnswerNudge(question)) {
+        waitingForSpokenAnswer = false;
+        closeModelTurn();
+      }
+      return;
+    }
+    if (turnAwaitingClose) {
+      turnAwaitingClose = false;
+      waitingForSpokenAnswer = false;
+      closeModelTurn();
+    }
+  }, VOICE_NUDGE_WAIT_MS);
+}
+
+function closeModelTurn() {
+  const keepMicClosed = waitingForSpokenAnswer;
+  finishTurnBubbles();
+  modelTurnActive = false;
+  if (!diagramShownThisTurn && diagramPanelEl.classList.contains("empty") && !greetingInProgress) {
+    diagramHintEl.textContent = "ずかいなし（ことばでせつめいちゅう）";
+  }
+  if (
+    pendingSpeech === 0 &&
+    activeSources.size === 0 &&
+    !greetingInProgress &&
+    !keepMicClosed
+  ) {
+    resumeListening();
+  }
 }
 
 function resetDiagramIdle(message = "ずかいなし（ことばでせつめいちゅう）") {
+  diagramGeneration += 1;
   diagramShownThisTurn = false;
   diagramPanelEl.classList.remove("reveal");
   diagramPanelEl.classList.add("empty");
@@ -388,16 +538,31 @@ function cancelSpeech() {
   stopPlayback();
 }
 
-function pauseListening() {
+function sendActivityStart() {
+  if (!socket || socket.readyState !== WebSocket.OPEN || activityOpen) return;
+  activityOpen = true;
+  socket.send(JSON.stringify({ realtimeInput: { activityStart: {} } }));
+}
+
+function sendActivityEnd() {
+  if (!socket || socket.readyState !== WebSocket.OPEN || !activityOpen) return;
+  activityOpen = false;
+  socket.send(JSON.stringify({ realtimeInput: { activityEnd: {} } }));
+}
+
+/** @param {{ endUtterance?: boolean }} [opts] endUtterance=true のとき activityEnd を送る */
+function pauseListening({ endUtterance = false } = {}) {
   micHold = true;
   voiceActive = false;
   quietMs = 0;
-  sendAudioStreamEnd();
+  if (endUtterance) sendActivityEnd();
   window.clearTimeout(micHoldTimer);
-  // 返事が来ないときのために、長く閉じたままにしない
+  // 返事の音声が始まらないまま長く閉じたときは、もう一度話せるようにする
   micHoldTimer = window.setTimeout(() => {
     if (!active || greetingInProgress) return;
-    if (pendingSpeech > 0 || modelTurnActive) return;
+    if (pendingSpeech > 0 || activeSources.size > 0) return;
+    waitingForSpokenAnswer = false;
+    modelTurnActive = false;
     resumeListening();
   }, 18000);
 }
@@ -409,7 +574,6 @@ function resumeListening() {
   micHold = false;
   voiceActive = false;
   quietMs = 0;
-  audioEndSent = false;
   if (greetingDone) setStatus("マイクに話しかけてください");
 }
 
@@ -420,7 +584,10 @@ function settleSpeech() {
     updateCharacterImage();
     flushPendingHiragana();
     // 読み上げが終わるまでマイクを閉じたまま → 相槌/返答中の重なりを防ぐ
-    if (!modelTurnActive && !greetingInProgress) resumeListening();
+    // あいさつ中は finishGreeting 側で再開する（ここでは greetingInProgress がまだ true）
+    if (!modelTurnActive && !greetingInProgress && !waitingForSpokenAnswer) {
+      resumeListening();
+    }
   }
 }
 
@@ -567,24 +734,30 @@ function pushSpeechText(delta) {
   speechBuffer += delta;
   const taken = takeSpeakableChunks(speechBuffer, { flush: false });
   speechBuffer = taken.rest;
+  let spoke = false;
   for (const sentence of taken.sentences) {
     answerSpeechStarted = true;
     fillerPlayedThisTurn = true;
     pauseListening();
     stopFillerPlayback();
     void enqueueSpeech(sentence);
+    spoke = true;
   }
+  if (spoke) showDiagramForAnswer();
 }
 
 function flushSpeechText() {
   const taken = takeSpeakableChunks(speechBuffer, { flush: true });
   speechBuffer = taken.rest;
+  let spoke = false;
   for (const sentence of taken.sentences) {
     answerSpeechStarted = true;
     pauseListening();
     stopFillerPlayback();
     void enqueueSpeech(sentence);
+    spoke = true;
   }
+  if (spoke) showDiagramForAnswer();
 }
 
 function parseArgs(fc) {
@@ -690,7 +863,7 @@ function svgSun() {
   </svg>`;
 }
 
-async function renderDiagram({ title, kind, note, points }) {
+function paintDiagramCard({ title, kind, note, points }) {
   const map = {
     sky_blue: svgSkyBlue,
     rainbow: svgRainbow,
@@ -698,17 +871,10 @@ async function renderDiagram({ title, kind, note, points }) {
     plant: svgPlant,
     sun: svgSun,
   };
-  const svg = map[kind] ? map[kind]() : "";
+  const svg = map[kind] ? map[kind]() : svgRain();
   const list = Array.isArray(points)
     ? points.filter(Boolean).slice(0, 4)
     : [];
-  const [titleHira, noteHira, ...pointHira] = await Promise.all([
-    toHiragana(title || "ずかい"),
-    note ? toHiragana(note) : Promise.resolve(""),
-    ...list.map((item) => toHiragana(item)),
-  ]);
-
-  diagramShownThisTurn = true;
   setPose("point", { animate: true });
   diagramPanelEl.classList.remove("empty");
   diagramPanelEl.classList.remove("reveal");
@@ -717,20 +883,50 @@ async function renderDiagram({ title, kind, note, points }) {
   diagramPanelEl.innerHTML = `
     <div class="diagram-card">
       <p class="diagram-badge">ずかいあり</p>
-      <h3>${escapeHtml(titleHira || "ずかい")}</h3>
+      <h3>${escapeHtml(title || "ずかい")}</h3>
       ${svg}
       ${
-        pointHira.length
-          ? `<ul class="diagram-bullets">${pointHira
+        list.length
+          ? `<ul class="diagram-bullets">${list
               .map((item) => `<li>${escapeHtml(item)}</li>`)
               .join("")}</ul>`
           : ""
       }
-      ${noteHira ? `<p class="note">${escapeHtml(noteHira)}</p>` : ""}
+      ${note ? `<p class="note">${escapeHtml(note)}</p>` : ""}
     </div>
   `;
-  diagramHintEl.textContent = `ずかいあり：${titleHira || "せつめいのず"}`;
-  setStatus("ずかいをだしたよ");
+  diagramHintEl.textContent = `ずかいあり：${title || "せつめいのず"}`;
+}
+
+async function renderDiagram({ title, kind, note, points }, generation = diagramGeneration) {
+  const list = Array.isArray(points)
+    ? points.filter(Boolean).slice(0, 4)
+    : [];
+  // ひらがな変換を待たず、先に図を出す（変換待ちで図が消えるのを防ぐ）
+  paintDiagramCard({
+    title: title || "ずかい",
+    kind,
+    note: note || "",
+    points: list,
+  });
+  diagramShownThisTurn = true;
+
+  try {
+    const [titleHira, noteHira, ...pointHira] = await Promise.all([
+      toHiragana(title || "ずかい"),
+      note ? toHiragana(note) : Promise.resolve(""),
+      ...list.map((item) => toHiragana(item)),
+    ]);
+    if (generation !== diagramGeneration) return;
+    paintDiagramCard({
+      title: titleHira || title || "ずかい",
+      kind,
+      note: noteHira || note || "",
+      points: pointHira.length ? pointHira : list,
+    });
+  } catch (error) {
+    console.error(error);
+  }
 }
 
 function escapeHtml(text) {
@@ -765,7 +961,7 @@ function buildSetupMessage(session) {
               name: "show_diagram",
               behavior: "NON_BLOCKING",
               description:
-                "空・にじ・雨・植物・太陽など、目で見てわかる話のときだけ1回呼ぶ。抽象的な話では呼ばない。話しながら出してよい。",
+                "空・にじ・雨・植物・太陽の話では、声の答えと一緒に必ず1回呼ぶ。図は返事の代わりにしない。気持ちなど抽象的な話では呼ばない。",
               parameters: {
                 type: "OBJECT",
                 properties: {
@@ -793,10 +989,10 @@ function buildSetupMessage(session) {
       ],
       inputAudioTranscription: {},
       outputAudioTranscription: {},
+      // 発話終了はクライアントが audioStreamEnd で伝える（自動検知と二重にしない）
       realtimeInputConfig: {
         automaticActivityDetection: {
-          endOfSpeechSensitivity: "END_SENSITIVITY_HIGH",
-          silenceDurationMs: 450,
+          disabled: true,
         },
       },
     },
@@ -805,6 +1001,7 @@ function buildSetupMessage(session) {
 
 function sendPcmChunk(float32Array) {
   if (!socket || socket.readyState !== WebSocket.OPEN) return;
+  sendActivityStart();
   const pcm = floatTo16BitPCM(float32Array);
   socket.send(
     JSON.stringify({
@@ -818,18 +1015,41 @@ function sendPcmChunk(float32Array) {
   );
 }
 
-function sendAudioStreamEnd() {
-  if (!socket || socket.readyState !== WebSocket.OPEN || audioEndSent) return;
-  audioEndSent = true;
-  socket.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
+function askByText(rawText) {
+  const text = String(rawText || "").trim();
+  if (!text || !active || !socket || socket.readyState !== WebSocket.OPEN) return false;
+  if (greetingInProgress || modelTurnActive || waitingForSpokenAnswer) return false;
+
+  beginUserTurn();
+  ensureUserBubble();
+  userTranscript = text;
+  lastUserQuestion = text;
+  interimUserText = "";
+  renderUserBubble();
+  pauseListening();
+  setPose("teach", { animate: currentPose !== "teach" });
+  setStatus("考えています…");
+  playFillerNow();
+  socket.send(
+    JSON.stringify({
+      clientContent: {
+        turns: [{ role: "user", parts: [{ text }] }],
+        turnComplete: true,
+      },
+    }),
+  );
+  return true;
 }
 
 function showListeningPlaceholder() {
-  if (userBubble || greetingInProgress || modelTurnActive) return;
+  if (greetingInProgress || modelTurnActive || waitingForSpokenAnswer) return;
+  beginUserTurn();
   const bubble = ensureUserBubble();
-  bubble.textContent = "（きいています…）";
-  bubble.classList.add("listening");
-  setStatus("きいています…");
+  if (!userTranscript.trim() && !interimUserText.trim()) {
+    bubble.textContent = "（きいています…）";
+    bubble.classList.add("listening");
+    setStatus("きいています…");
+  }
 }
 
 function renderUserBubble() {
@@ -851,7 +1071,11 @@ function finishGreeting() {
   lastCompletedBotText = normalizeText(GREETING_FALLBACK);
   botBubble = null;
   botTranscript = "";
-  if (active) void ensureMicrophoneStarted();
+  // あいさつの読み上げ中に pauseListening したまま残ると、質問の音声が送れない
+  if (active) {
+    resumeListening();
+    void ensureMicrophoneStarted();
+  }
 }
 
 async function speakGreetingNow() {
@@ -882,7 +1106,7 @@ async function handleToolCall(toolCall) {
   for (const fc of toolCall.functionCalls || []) {
     const args = parseArgs(fc);
     if (fc.name === "show_diagram") {
-      void renderDiagram(args);
+      queueDiagram(args);
       functionResponses.push({
         id: fc.id,
         name: fc.name,
@@ -935,41 +1159,39 @@ function handleServerMessage(message, session) {
   if (!sc) return;
 
   if (sc.interimInputTranscription?.text) {
-    const startingUserTurn = !userBubble;
-    ensureUserBubble();
-    if (startingUserTurn) {
-      fillerPlayedThisTurn = false;
-      answerSpeechStarted = false;
-      clearFillerTimer();
-      resetDiagramIdle("ずかいなし（ことばでせつめいちゅう）");
-    }
-    interimUserText = sc.interimInputTranscription.text;
-    renderUserBubble();
-    if (!modelTurnActive && !greetingInProgress) {
-      setPose("teach", { animate: currentPose !== "teach" });
-      setStatus("きいています…");
+    if (isVoiceNudgeEcho(sc.interimInputTranscription.text)) {
+      // 声で答え直すための内部の問いかけは、質問者の発言として出さない
+    } else {
+      const startingUserTurn = !userBubble;
+      ensureUserBubble();
+      if (startingUserTurn) beginUserTurn();
+      interimUserText = sc.interimInputTranscription.text;
+      renderUserBubble();
+      if (!modelTurnActive && !greetingInProgress) {
+        setPose("teach", { animate: currentPose !== "teach" });
+        setStatus("きいています…");
+      }
     }
   }
 
   if (sc.inputTranscription?.text) {
-    const startingUserTurn = !userBubble;
-    ensureUserBubble();
-    if (startingUserTurn) {
-      fillerPlayedThisTurn = false;
-      answerSpeechStarted = false;
-      clearFillerTimer();
-      resetDiagramIdle("ずかいなし（ことばでせつめいちゅう）");
-    }
-    userTranscript += sc.inputTranscription.text;
-    interimUserText = "";
-    renderUserBubble();
-    maybeShowDiagramFallback(userTranscript);
-    if (!modelTurnActive && !greetingInProgress) {
-      // 考え中〜返答中はマイクを閉じ、相槌や環境音の重なりを防ぐ
-      pauseListening();
-      setPose("teach", { animate: currentPose !== "teach" });
-      setStatus("考えています…");
-      playFillerNow();
+    if (isVoiceNudgeEcho(sc.inputTranscription.text)) {
+      // 声で答え直すための内部の問いかけは、質問者の発言として出さない
+    } else {
+      const startingUserTurn = !userBubble;
+      ensureUserBubble();
+      if (startingUserTurn) beginUserTurn();
+      userTranscript += sc.inputTranscription.text;
+      lastUserQuestion = userTranscript.trim();
+      interimUserText = "";
+      renderUserBubble();
+      if (!modelTurnActive && !greetingInProgress) {
+        // 考え中〜返答中はマイク送信を止め、相槌や環境音の重なりを防ぐ
+        pauseListening();
+        setPose("teach", { animate: currentPose !== "teach" });
+        setStatus("考えています…");
+        playFillerNow();
+      }
     }
   }
 
@@ -1005,16 +1227,34 @@ function handleServerMessage(message, session) {
       // 読み上げ中は原文のまま表示（ひらがな化は再生完了後）
       bubble.textContent = botTranscript;
       ensurePoseForTurn(botTranscript);
-      maybeShowDiagramFallback(`${userTranscript}\n${botTranscript}`);
       pushSpeechText(incoming);
+      if (answerSpeechStarted || botTranscript.trim()) {
+        clearVoiceNudgeTimer();
+        waitingForSpokenAnswer = false;
+        if (turnAwaitingClose && !sc.turnComplete) {
+          flushSpeechText();
+          turnAwaitingClose = false;
+          closeModelTurn();
+        }
+      }
     }
   }
 
   // Gemini Live の音声データは捨てる。文字だけを ElevenLabs で読む。
   if (sc.interrupted && !greetingInProgress) {
-    // マイクを閉じている間の interrupted は環境音由来が多いので無視する
-    if (!micHold) {
+    const speaking = answerSpeechStarted || pendingSpeech > 0 || activeSources.size > 0;
+    if (speaking) {
+      // 読み上げ中／用意中の interrupted では、音声の返事を消さない
+    } else if (micHold && userTranscript.trim()) {
+      // 話し終わり通知の直後。質問は残し、返事待ちを続ける
+      pendingDiagram = null;
+      speechBuffer = "";
+    } else {
       clearFillerTimer();
+      clearVoiceNudgeTimer();
+      turnAwaitingClose = false;
+      waitingForSpokenAnswer = false;
+      pendingDiagram = null;
       cancelSpeech();
       modelTurnActive = false;
       resumeListening();
@@ -1024,15 +1264,21 @@ function handleServerMessage(message, session) {
   }
 
   if (sc.turnComplete) {
-    finishTurnBubbles();
-    modelTurnActive = false;
-    if (!diagramShownThisTurn && !greetingInProgress) {
-      diagramHintEl.textContent = "ずかいなし（ことばでせつめいちゅう）";
+    const needsNudge = needsSpokenAnswerNudge({
+      userText: userTranscript,
+      answerText: botTranscript,
+      answerStarted: answerSpeechStarted || pendingSpeech > 0,
+      alreadyNudged: voiceNudgeSent,
+      greeting: greetingInProgress,
+    });
+    if (needsNudge) {
+      scheduleSpokenAnswerNudge();
+      modelTurnActive = false;
+      return;
     }
-    // まだ読み上げ中ならマイクは閉じたまま（settleSpeech で再開）
-    if (pendingSpeech === 0 && activeSources.size === 0 && !greetingInProgress) {
-      resumeListening();
-    }
+    clearVoiceNudgeTimer();
+    turnAwaitingClose = false;
+    closeModelTurn();
   }
 }
 
@@ -1059,25 +1305,25 @@ async function startMicrophone() {
     const level = rmsOf(down);
     const frameMs = (down.length / INPUT_SAMPLE_RATE) * 1000 || FRAME_MS;
 
-    if (level >= 0.008) {
+    if (level >= VOICE_LEVEL) {
       if (!voiceActive) {
         voiceActive = true;
-        audioEndSent = false;
         showListeningPlaceholder();
+        setStatus("きいています…");
       }
       quietMs = 0;
       sendPcmChunk(down);
       return;
     }
 
-    // 無音も短く送り続けて、Gemini 側の発話終了検知を早める
+    // 無音が続いたら activityEnd で話し終わりを伝え、質問を確定させる
     if (voiceActive) {
       quietMs += frameMs;
       sendPcmChunk(down);
       if (quietMs >= QUIET_END_MS) {
         voiceActive = false;
         quietMs = 0;
-        pauseListening();
+        pauseListening({ endUtterance: true });
         setStatus("考えています…");
       }
     }
@@ -1133,8 +1379,18 @@ async function connect() {
   greetingInProgress = false;
   greetingDone = false;
   micStarted = false;
+  micHold = false;
+  activityOpen = false;
+  waitingForSpokenAnswer = false;
+  turnAwaitingClose = false;
+  userTurnOpen = false;
+  voiceNudgeSent = false;
+  pendingDiagram = null;
   lastCompletedBotText = "";
   speechBuffer = "";
+  clearVoiceNudgeTimer();
+  window.clearTimeout(micHoldTimer);
+  micHoldTimer = null;
   try {
     await ensureAudioContext();
     const healthRes = await fetch("/api/health");
@@ -1233,8 +1489,12 @@ async function connect() {
 function disconnect() {
   active = false;
   micHold = false;
+  waitingForSpokenAnswer = false;
+  turnAwaitingClose = false;
+  userTurnOpen = false;
   window.clearTimeout(micHoldTimer);
   micHoldTimer = null;
+  clearVoiceNudgeTimer();
   modelTurnActive = false;
   greetingInProgress = false;
   greetingDone = true;
@@ -1252,6 +1512,22 @@ function disconnect() {
 connectBtn.addEventListener("click", () => {
   if (active) disconnect();
   else void connect();
+});
+
+const textAskForm = document.getElementById("textAskForm");
+const textAskInput = document.getElementById("textAskInput");
+textAskForm?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const value = textAskInput?.value || "";
+  if (!askByText(value)) {
+    setStatus(
+      active
+        ? "いまは質問を受け付けていません。返事が終わってから送ってね"
+        : "先に「はじめる」を押してください",
+    );
+    return;
+  }
+  if (textAskInput) textAskInput.value = "";
 });
 
 setPose("wave");

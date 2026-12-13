@@ -16,3 +16,7 @@ test("図にしにくい話は null", () => {
   assert.equal(suggestDiagramFromText("やさしくしてくれるのはなぜ？"), null);
   assert.equal(suggestDiagramFromText("きょうはなにがすき？"), null);
 });
+
+test("空の青も図になる", () => {
+  assert.equal(suggestDiagramFromText("空はどうして青いの？")?.kind, "sky_blue");
+});

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>キャラクタートーク</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <main class="app">
+      <header class="top">
+        <h1>キャラクタートーク</h1>
+        <p class="sub">子どもの質問に、やさしく答えるよ</p>
+      </header>
+
+      <section class="stage" aria-label="キャラクター">
+        <img id="character" class="character" src="/images/teach.png" alt="キャラクター" />
+        <p id="poseLabel" class="pose-label">pose: teach</p>
+      </section>
+
+      <section class="controls">
+        <button id="connectBtn" type="button">はじめる</button>
+        <p id="status" class="status">まだつながっていません</p>
+      </section>
+
+      <section id="chat" class="chat" aria-live="polite" aria-label="会話"></section>
+    </main>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

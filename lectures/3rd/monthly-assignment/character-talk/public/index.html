@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>なんでトーク</title>
-    <link rel="stylesheet" href="/style.css?v=15" />
+    <link rel="stylesheet" href="/style.css?v=19" />
   </head>
   <body>
     <main class="app">
@@ -17,6 +17,18 @@
       <section class="controls">
         <button id="connectBtn" type="button">はじめる</button>
         <p id="status" class="status">まだつながっていません</p>
+        <form id="textAskForm" class="text-ask" autocomplete="off">
+          <label for="textAskInput">文字でも質問できるよ</label>
+          <div class="text-ask-row">
+            <input
+              id="textAskInput"
+              type="text"
+              maxlength="200"
+              placeholder="例：なんで雨がふるの？"
+            />
+            <button type="submit">おくる</button>
+          </div>
+        </form>
       </section>
 
       <section class="talk-grid" aria-label="キャラクターとトーク">
@@ -51,6 +63,6 @@
         </div>
       </section>
     </main>
-    <script type="module" src="/app.js?v=18"></script>
+    <script type="module" src="/app.js?v=19"></script>
   </body>
 </html>

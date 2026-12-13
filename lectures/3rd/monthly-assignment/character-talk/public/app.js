@@ -55,7 +55,7 @@ let lastFillerIndex = -1;
 let interimUserText = "";
 let voiceActive = false;
 let quietMs = 0;
-let audioEndSent = false;
+let activityOpen = false;
 let answerSpeechStarted = false;
 let diagramShownThisTurn = false;
 let pendingDiagram = null;
@@ -72,7 +72,8 @@ let pendingBotHiragana = null;
 let micHold = false;
 let micHoldTimer = null;
 const FRAME_MS = 4096 / 48000 * 1000; // ScriptProcessor 想定の目安
-const QUIET_END_MS = 550;
+const QUIET_END_MS = 700;
+const VOICE_LEVEL = 0.004;
 const fillerCache = new Map();
 const activeSources = new Set();
 const fillerSources = new Set();
@@ -512,18 +513,24 @@ function cancelSpeech() {
   stopPlayback();
 }
 
-function sendAudioStreamEnd() {
-  if (!socket || socket.readyState !== WebSocket.OPEN || audioEndSent) return;
-  audioEndSent = true;
-  socket.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
+function sendActivityStart() {
+  if (!socket || socket.readyState !== WebSocket.OPEN || activityOpen) return;
+  activityOpen = true;
+  socket.send(JSON.stringify({ realtimeInput: { activityStart: {} } }));
 }
 
-/** @param {{ endUtterance?: boolean }} [opts] endUtterance=true のときだけ話し終わりを Gemini に伝える */
+function sendActivityEnd() {
+  if (!socket || socket.readyState !== WebSocket.OPEN || !activityOpen) return;
+  activityOpen = false;
+  socket.send(JSON.stringify({ realtimeInput: { activityEnd: {} } }));
+}
+
+/** @param {{ endUtterance?: boolean }} [opts] endUtterance=true のとき activityEnd を送る */
 function pauseListening({ endUtterance = false } = {}) {
   micHold = true;
   voiceActive = false;
   quietMs = 0;
-  if (endUtterance) sendAudioStreamEnd();
+  if (endUtterance) sendActivityEnd();
   window.clearTimeout(micHoldTimer);
   // 返事の音声が始まらないまま長く閉じたときは、もう一度話せるようにする
   micHoldTimer = window.setTimeout(() => {
@@ -542,7 +549,6 @@ function resumeListening() {
   micHold = false;
   voiceActive = false;
   quietMs = 0;
-  audioEndSent = false;
   if (greetingDone) setStatus("マイクに話しかけてください");
 }
 
@@ -947,6 +953,7 @@ function buildSetupMessage(session) {
 
 function sendPcmChunk(float32Array) {
   if (!socket || socket.readyState !== WebSocket.OPEN) return;
+  sendActivityStart();
   const pcm = floatTo16BitPCM(float32Array);
   socket.send(
     JSON.stringify({
@@ -958,6 +965,31 @@ function sendPcmChunk(float32Array) {
       },
     }),
   );
+}
+
+function askByText(rawText) {
+  const text = String(rawText || "").trim();
+  if (!text || !active || !socket || socket.readyState !== WebSocket.OPEN) return false;
+  if (greetingInProgress || modelTurnActive || waitingForSpokenAnswer) return false;
+
+  beginUserTurn();
+  ensureUserBubble();
+  userTranscript = text;
+  interimUserText = "";
+  renderUserBubble();
+  pauseListening();
+  setPose("teach", { animate: currentPose !== "teach" });
+  setStatus("考えています…");
+  playFillerNow();
+  socket.send(
+    JSON.stringify({
+      clientContent: {
+        turns: [{ role: "user", parts: [{ text }] }],
+        turnComplete: true,
+      },
+    }),
+  );
+  return true;
 }
 
 function showListeningPlaceholder() {
@@ -1223,17 +1255,18 @@ async function startMicrophone() {
     const level = rmsOf(down);
     const frameMs = (down.length / INPUT_SAMPLE_RATE) * 1000 || FRAME_MS;
 
-    if (level >= 0.008) {
+    if (level >= VOICE_LEVEL) {
       if (!voiceActive) {
         voiceActive = true;
         showListeningPlaceholder();
+        setStatus("きいています…");
       }
       quietMs = 0;
       sendPcmChunk(down);
       return;
     }
 
-    // 無音が続いたら話し終わりを伝え、質問を確定させる
+    // 無音が続いたら activityEnd で話し終わりを伝え、質問を確定させる
     if (voiceActive) {
       quietMs += frameMs;
       sendPcmChunk(down);
@@ -1297,7 +1330,7 @@ async function connect() {
   greetingDone = false;
   micStarted = false;
   micHold = false;
-  audioEndSent = false;
+  activityOpen = false;
   waitingForSpokenAnswer = false;
   turnAwaitingClose = false;
   userTurnOpen = false;
@@ -1429,6 +1462,22 @@ function disconnect() {
 connectBtn.addEventListener("click", () => {
   if (active) disconnect();
   else void connect();
+});
+
+const textAskForm = document.getElementById("textAskForm");
+const textAskInput = document.getElementById("textAskInput");
+textAskForm?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const value = textAskInput?.value || "";
+  if (!askByText(value)) {
+    setStatus(
+      active
+        ? "いまは質問を受け付けていません。返事が終わってから送ってね"
+        : "先に「はじめる」を押してください",
+    );
+    return;
+  }
+  if (textAskInput) textAskInput.value = "";
 });
 
 setPose("wave");

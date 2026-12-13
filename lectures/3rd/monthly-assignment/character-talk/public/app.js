@@ -55,6 +55,7 @@ let lastFillerIndex = -1;
 let interimUserText = "";
 let voiceActive = false;
 let quietMs = 0;
+let audioEndSent = false;
 let answerSpeechStarted = false;
 let diagramShownThisTurn = false;
 let pendingDiagram = null;
@@ -511,10 +512,18 @@ function cancelSpeech() {
   stopPlayback();
 }
 
-function pauseListening() {
+function sendAudioStreamEnd() {
+  if (!socket || socket.readyState !== WebSocket.OPEN || audioEndSent) return;
+  audioEndSent = true;
+  socket.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
+}
+
+/** @param {{ endUtterance?: boolean }} [opts] endUtterance=true のときだけ話し終わりを Gemini に伝える */
+function pauseListening({ endUtterance = false } = {}) {
   micHold = true;
   voiceActive = false;
   quietMs = 0;
+  if (endUtterance) sendAudioStreamEnd();
   window.clearTimeout(micHoldTimer);
   // 返事の音声が始まらないまま長く閉じたときは、もう一度話せるようにする
   micHoldTimer = window.setTimeout(() => {
@@ -533,6 +542,7 @@ function resumeListening() {
   micHold = false;
   voiceActive = false;
   quietMs = 0;
+  audioEndSent = false;
   if (greetingDone) setStatus("マイクに話しかけてください");
 }
 
@@ -925,10 +935,10 @@ function buildSetupMessage(session) {
       ],
       inputAudioTranscription: {},
       outputAudioTranscription: {},
+      // 発話終了はクライアントが audioStreamEnd で伝える（自動検知と二重にしない）
       realtimeInputConfig: {
         automaticActivityDetection: {
-          endOfSpeechSensitivity: "END_SENSITIVITY_HIGH",
-          silenceDurationMs: 450,
+          disabled: true,
         },
       },
     },
@@ -1151,10 +1161,10 @@ function handleServerMessage(message, session) {
   // Gemini Live の音声データは捨てる。文字だけを ElevenLabs で読む。
   if (sc.interrupted && !greetingInProgress) {
     const speaking = answerSpeechStarted || pendingSpeech > 0 || activeSources.size > 0;
-    if (micHold && speaking) {
-      // 読み上げ中の誤った interrupted では、音声の返事を消さない
-    } else if (micHold) {
-      // まだ声が無い。図だけ残さず、ターン完了で声の答えを頼む
+    if (speaking) {
+      // 読み上げ中／用意中の interrupted では、音声の返事を消さない
+    } else if (micHold && userTranscript.trim()) {
+      // 話し終わり通知の直後。質問は残し、返事待ちを続ける
       pendingDiagram = null;
       speechBuffer = "";
     } else {
@@ -1223,15 +1233,14 @@ async function startMicrophone() {
       return;
     }
 
-    // 無音を少し送って Gemini の発話終了検知に任せる。
-    // audioStreamEnd は生成中の返事を止め、図だけ残ることがある。
+    // 無音が続いたら話し終わりを伝え、質問を確定させる
     if (voiceActive) {
       quietMs += frameMs;
       sendPcmChunk(down);
       if (quietMs >= QUIET_END_MS) {
         voiceActive = false;
         quietMs = 0;
-        pauseListening();
+        pauseListening({ endUtterance: true });
         setStatus("考えています…");
       }
     }
@@ -1288,6 +1297,7 @@ async function connect() {
   greetingDone = false;
   micStarted = false;
   micHold = false;
+  audioEndSent = false;
   waitingForSpokenAnswer = false;
   turnAwaitingClose = false;
   userTurnOpen = false;

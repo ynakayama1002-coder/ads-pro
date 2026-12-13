@@ -22,5 +22,5 @@ export function needsSpokenAnswerNudge({
 
 export function spokenAnswerNudge(questionText) {
   const question = String(questionText || "").trim();
-  return `「${question}」について、図ではなく声で、2文以内のやさしい日本語で答えて。`;
+  return `「${question}」について、声で2文以内のやさしい日本語で答えて。空・にじ・雨・植物・太陽の話なら show_diagram も1回呼んで。`;
 }

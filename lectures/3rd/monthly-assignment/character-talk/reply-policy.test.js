@@ -62,5 +62,6 @@ test("声の返事が無い質問は、一度だけ声での答えを頼む", ()
 test("追い質問は、元の質問を声で答えるよう頼む", () => {
   const line = spokenAnswerNudge("なんで雨がふるの？");
   assert.match(line, /なんで雨がふるの？/);
-  assert.match(line, /図ではなく声で/);
+  assert.match(line, /声で2文以内/);
+  assert.match(line, /show_diagram/);
 });

@@ -7,11 +7,15 @@ import { GoogleGenAI } from "@google/genai";
 import Kuroshiro from "kuroshiro";
 import KuromojiAnalyzer from "kuroshiro-analyzer-kuromoji";
 
-dotenv.config({ path: ".env.local" });
+if (!process.env.VERCEL) {
+  dotenv.config({ path: ".env.local" });
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 5173);
 const MODEL = process.env.GEMINI_LIVE_MODEL || "gemini-4-live";
+const ELEVEN_MODEL = "eleven_flash_v2_5";
+const ELEVEN_VOICE_ID_PATTERN = /^[A-Za-z0-9]{10,80}$/;
 const GREETING =
   "今日は何が気になったかな？「色々ななぜ」を聞いてね。";
 
@@ -20,26 +24,58 @@ const POSE_NAMES = ["wave", "teach", "point", "thumbsup", "clap"];
 const KuroshiroCtor = Kuroshiro.default || Kuroshiro;
 const kuroshiro = new KuroshiroCtor();
 let hiraganaReady = false;
+let hiraganaInit = null;
 
 async function initHiragana() {
-  await kuroshiro.init(new KuromojiAnalyzer());
-  hiraganaReady = true;
+  if (hiraganaReady) return;
+  if (!hiraganaInit) {
+    hiraganaInit = kuroshiro
+      .init(new KuromojiAnalyzer())
+      .then(() => {
+        hiraganaReady = true;
+      })
+      .catch((error) => {
+        hiraganaInit = null;
+        throw error;
+      });
+  }
+  await hiraganaInit;
 }
 
 async function toHiragana(text) {
   if (!text) return "";
+  await initHiragana();
   if (!hiraganaReady) return text;
   return kuroshiro.convert(text, { to: "hiragana", mode: "normal" });
+}
+
+function envHint() {
+  return process.env.VERCEL
+    ? "Vercel の Environment Variables"
+    : ".env.local";
 }
 
 function requireGeminiKey() {
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) {
     throw new Error(
-      ".env.local の GEMINI_API_KEY が空です。キーを入れてから再起動してください。",
+      `${envHint()} の GEMINI_API_KEY が空です。キーを入れてから再起動してください。`,
     );
   }
   return key;
+}
+
+function elevenLabsSettings() {
+  return {
+    apiKey: process.env.ELEVENLABS_API_KEY?.trim() || "",
+    voiceId: process.env.ELEVENLABS_VOICE_ID?.trim() || "",
+  };
+}
+
+function cleanSpeakText(value) {
+  return String(value || "")
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "")
+    .trim();
 }
 
 function readCharacterMarkdown() {
@@ -52,8 +88,12 @@ function buildSystemInstruction(characterMd) {
 ## 追加の振る舞い
 - 必ず日本語で話す。相手は小学1〜2年生。
 - 返事は短く、たとえは1つまで。同じ説明を二度言わない。
-- 先に声で答えを話し始める。ツール呼び出しのために沈黙しない。
-- set_pose は必要なときだけ1回呼ぶ（NON_BLOCKING）。pose は wave / teach / point / thumbsup / clap。
+- 文の終わりは「。」「？」「！」にする。最初の一文をすぐ出す。
+- 相槌（うんうん、そうだね、なるほど等）はアプリが先に流す。返事の一言目は本編から始める。
+- ツール呼び出しのために長い沈黙をしない。
+- 返事のたびに、話し始める前に set_pose を必ず1回呼ぶ（NON_BLOCKING）。スキップしない。
+- set_pose の pose は wave / teach / point / thumbsup / clap。内容に合わせて毎回選び直す。
+- ほめる文がある返事は thumbsup、図を出す返事は point、ふつうの説明は teach、大喜びは clap。
 - 図で見せるとわかりやすいときは show_diagram を1回呼ぶ（NON_BLOCKING）。話しながら図を出してよい。
 - show_diagram の kind は sky_blue / rainbow / rain / plant / sun / custom から選ぶ。
 - 起動直後はあいさつ文だけを一度話し、wave にする。質問への本編説明はまだしない。
@@ -63,13 +103,82 @@ function buildSystemInstruction(characterMd) {
 const app = express();
 app.use(express.json({ limit: "1mb" }));
 
-app.get("/api/health", (_req, res) => {
+app.get("/api/health", async (_req, res) => {
+  try {
+    await initHiragana();
+  } catch (error) {
+    console.error("[/api/health] hiragana", error?.name || "error");
+  }
+  const { apiKey, voiceId } = elevenLabsSettings();
   res.json({
     ok: true,
     hasGeminiKey: Boolean(process.env.GEMINI_API_KEY?.trim()),
+    hasElevenLabsKey: Boolean(apiKey),
+    hasVoiceId: Boolean(voiceId),
+    ttsModel: ELEVEN_MODEL,
     model: MODEL,
     hiraganaReady,
   });
+});
+
+app.post("/api/speak", async (req, res) => {
+  try {
+    const text = cleanSpeakText(req.body?.text);
+    if (!text) {
+      res.status(400).json({ error: "読み上げる文字がありません。" });
+      return;
+    }
+    if (text.length > 1000) {
+      res.status(400).json({ error: "読み上げる文が長すぎます。" });
+      return;
+    }
+
+    const { apiKey, voiceId } = elevenLabsSettings();
+    if (!apiKey || !voiceId) {
+      res.status(400).json({
+        error: `${envHint()} に ELEVENLABS_API_KEY と ELEVENLABS_VOICE_ID を入れてください。`,
+      });
+      return;
+    }
+    if (!ELEVEN_VOICE_ID_PATTERN.test(voiceId)) {
+      res.status(400).json({
+        error: "ELEVENLABS_VOICE_ID は ElevenLabs の声のIDだけを入れてください。",
+      });
+      return;
+    }
+
+    const elevenRes = await fetch(
+      `https://api.elevenlabs.io/v1/text-to-speech/${voiceId}?output_format=mp3_44100_128`,
+      {
+        method: "POST",
+        headers: {
+          "xi-api-key": apiKey,
+          "Content-Type": "application/json",
+          Accept: "audio/mpeg",
+        },
+        body: JSON.stringify({
+          text,
+          model_id: ELEVEN_MODEL,
+          language_code: "ja",
+        }),
+        signal: AbortSignal.timeout(20000),
+      },
+    );
+
+    if (!elevenRes.ok) {
+      console.error("[/api/speak] ElevenLabs status", elevenRes.status);
+      res.status(502).json({ error: "ElevenLabs の読み上げに失敗しました。" });
+      return;
+    }
+
+    const audio = Buffer.from(await elevenRes.arrayBuffer());
+    res.setHeader("Content-Type", "audio/mpeg");
+    res.setHeader("Cache-Control", "no-store");
+    res.send(audio);
+  } catch (error) {
+    console.error("[/api/speak]", error?.name || "error");
+    res.status(500).json({ error: "読み上げに失敗しました。" });
+  }
 });
 
 app.post("/api/hiragana", async (req, res) => {
@@ -124,10 +233,13 @@ app.get("/api/session", async (_req, res) => {
   }
 });
 
-app.use("/images", express.static(path.join(__dirname, "images")));
 app.use(express.static(path.join(__dirname, "public")));
 
-await initHiragana();
-app.listen(PORT, () => {
-  console.log(`Character talk: http://localhost:${PORT}`);
-});
+export default app;
+
+if (!process.env.VERCEL) {
+  await initHiragana();
+  app.listen(PORT, () => {
+    console.log(`Character talk: http://localhost:${PORT}`);
+  });
+}

@@ -1,5 +1,6 @@
 import { takeSpeakableChunks } from "./speech-text.js";
 import { suggestPoseFromText } from "./pose.js";
+import { FILLER_PHRASES, pickFillerPhrase } from "./fillers.js";
 
 const WS_URL =
   "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained";
@@ -44,6 +45,12 @@ let speakGeneration = 0;
 let pendingSpeech = 0;
 let speechQueue = Promise.resolve();
 let poseSetThisTurn = false;
+let fillerPlayedThisTurn = false;
+let fillerTimer = null;
+let lastFillerIndex = -1;
+let userMicActive = false;
+let lastMicVoiceAt = 0;
+const fillerCache = new Map();
 const activeSources = new Set();
 
 function setStatus(text) {
@@ -191,6 +198,9 @@ function finishTurnBubbles() {
   userTranscript = "";
   botTranscript = "";
   poseSetThisTurn = false;
+  fillerPlayedThisTurn = false;
+  userMicActive = false;
+  clearFillerTimer();
 }
 
 function floatTo16BitPCM(float32Array) {
@@ -314,14 +324,13 @@ function settleSpeech() {
   }
 }
 
-async function playElevenLabs(text, generation) {
+async function fetchSpeechBuffer(text) {
   const res = await fetch("/api/speak", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text }),
     signal: AbortSignal.timeout(20000),
   });
-  if (generation !== speakGeneration) return;
   if (!res.ok) {
     let message = "読み上げに失敗しました";
     try {
@@ -333,10 +342,19 @@ async function playElevenLabs(text, generation) {
     throw new Error(message);
   }
   const bytes = await res.arrayBuffer();
-  if (generation !== speakGeneration) return;
   const ctx = await ensureAudioContext();
-  const audioBuffer = await ctx.decodeAudioData(bytes.slice(0));
-  if (generation !== speakGeneration) return;
+  return ctx.decodeAudioData(bytes.slice(0));
+}
+
+async function playElevenLabs(text, generation) {
+  let audioBuffer = fillerCache.get(text) || null;
+  if (!audioBuffer) {
+    audioBuffer = await fetchSpeechBuffer(text);
+    if (generation !== speakGeneration) return;
+    fillerCache.set(text, audioBuffer);
+  } else if (generation !== speakGeneration) {
+    return;
+  }
   modelSpeaking = true;
   await playBufferWithMouth(audioBuffer);
 }
@@ -354,6 +372,78 @@ function enqueueSpeech(text) {
     settleSpeech();
   });
   return job;
+}
+
+function enqueueCachedBuffer(audioBuffer) {
+  const generation = speakGeneration;
+  if (!audioBuffer) return Promise.resolve();
+  pendingSpeech += 1;
+  modelSpeaking = true;
+  const job = speechQueue.then(async () => {
+    if (generation !== speakGeneration) return;
+    modelSpeaking = true;
+    await playBufferWithMouth(audioBuffer);
+  });
+  speechQueue = job.finally(() => {
+    if (generation !== speakGeneration) return;
+    pendingSpeech = Math.max(0, pendingSpeech - 1);
+    settleSpeech();
+  });
+  return job;
+}
+
+async function prefetchFillers() {
+  await ensureAudioContext();
+  await Promise.all(
+    FILLER_PHRASES.map(async (text) => {
+      if (fillerCache.has(text)) return;
+      try {
+        const buffer = await fetchSpeechBuffer(text);
+        fillerCache.set(text, buffer);
+      } catch (error) {
+        console.error("filler prefetch", text, error);
+      }
+    }),
+  );
+}
+
+function clearFillerTimer() {
+  if (fillerTimer) {
+    window.clearTimeout(fillerTimer);
+    fillerTimer = null;
+  }
+}
+
+function playFillerNow() {
+  if (
+    !active ||
+    !greetingDone ||
+    greetingInProgress ||
+    fillerPlayedThisTurn ||
+    modelTurnActive
+  ) {
+    return;
+  }
+  fillerPlayedThisTurn = true;
+  clearFillerTimer();
+  const picked = pickFillerPhrase(FILLER_PHRASES, lastFillerIndex);
+  if (!picked.text) return;
+  lastFillerIndex = picked.index;
+  setPose("teach");
+  const cached = fillerCache.get(picked.text);
+  if (cached) void enqueueCachedBuffer(cached);
+  else void enqueueSpeech(picked.text);
+}
+
+function scheduleFillerAfterUserSpeech() {
+  if (!greetingDone || greetingInProgress || fillerPlayedThisTurn) return;
+  if (modelTurnActive || modelSpeaking) return;
+  if (normalizeText(userTranscript).length < 3) return;
+  clearFillerTimer();
+  fillerTimer = window.setTimeout(() => {
+    fillerTimer = null;
+    playFillerNow();
+  }, 480);
 }
 
 function pushSpeechText(delta) {
@@ -667,6 +757,8 @@ function handleServerMessage(message, session) {
 
   if (message.toolCall) {
     void handleToolCall(message.toolCall);
+    // ツール呼び出しが来た時点で本編待ちなので、相槌を先に鳴らす
+    if (!greetingInProgress) playFillerNow();
   }
 
   if (message.error) {
@@ -679,13 +771,19 @@ function handleServerMessage(message, session) {
   if (!sc) return;
 
   if (sc.inputTranscription?.text) {
+    const startingUserTurn = !userBubble;
     const bubble = ensureUserBubble();
+    if (startingUserTurn) {
+      fillerPlayedThisTurn = false;
+      clearFillerTimer();
+    }
     userTranscript += sc.inputTranscription.text;
     bubble.textContent = userTranscript;
     scheduleHiragana(bubble, userTranscript);
     if (!modelTurnActive && !greetingInProgress) {
       setPose("teach", { animate: currentPose !== "teach" });
     }
+    scheduleFillerAfterUserSpeech();
   }
 
   if (sc.outputTranscription?.text) {
@@ -706,6 +804,8 @@ function handleServerMessage(message, session) {
     if (duplicate) {
       speechBuffer = "";
     } else {
+      clearFillerTimer();
+      fillerPlayedThisTurn = true;
       if (!modelTurnActive) poseSetThisTurn = false;
       modelTurnActive = true;
       const bubble = ensureBotBubble();
@@ -718,6 +818,7 @@ function handleServerMessage(message, session) {
 
   // Gemini Live の音声データは捨てる。文字だけを ElevenLabs で読む。
   if (sc.interrupted && !greetingInProgress) {
+    clearFillerTimer();
     cancelSpeech();
     modelTurnActive = false;
   } else if (sc.generationComplete || sc.turnComplete) {
@@ -746,11 +847,28 @@ async function startMicrophone() {
   processor = ctx.createScriptProcessor(4096, 1, 1);
   processor.onaudioprocess = (event) => {
     if (!active || !socket || socket.readyState !== WebSocket.OPEN) return;
-    if (greetingInProgress || modelSpeaking || modelTurnActive) return;
+    if (greetingInProgress) return;
 
     const input = event.inputBuffer.getChannelData(0);
     const down = downsampleTo16k(input, ctx.sampleRate);
-    if (rmsOf(down) < 0.008) return;
+    const level = rmsOf(down);
+    const now = Date.now();
+
+    if (level >= 0.008) {
+      userMicActive = true;
+      lastMicVoiceAt = now;
+    } else if (
+      userMicActive &&
+      now - lastMicVoiceAt > 420 &&
+      !modelSpeaking &&
+      !modelTurnActive
+    ) {
+      userMicActive = false;
+      scheduleFillerAfterUserSpeech();
+    }
+
+    if (modelSpeaking || modelTurnActive) return;
+    if (level < 0.008) return;
 
     const pcm = floatTo16BitPCM(down);
     socket.send(
@@ -810,6 +928,7 @@ async function connect() {
       );
     }
     setStatus("あいさつしています…");
+    void prefetchFillers();
     void speakGreetingNow();
     const res = await fetch("/api/session");
     const session = await res.json();
@@ -850,6 +969,7 @@ async function connect() {
       greetingInProgress = false;
       modelTurnActive = false;
       micStarted = false;
+      clearFillerTimer();
       cancelSpeech();
       stopMicrophone();
       connectBtn.disabled = false;
@@ -895,6 +1015,7 @@ function disconnect() {
   greetingInProgress = false;
   greetingDone = true;
   micStarted = false;
+  clearFillerTimer();
   cancelSpeech();
   stopMicrophone();
   socket?.close();

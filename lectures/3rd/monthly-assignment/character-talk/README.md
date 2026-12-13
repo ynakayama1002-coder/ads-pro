@@ -30,6 +30,8 @@ ELEVENLABS_VOICE_ID=
 
 声は ElevenLabs の `eleven_flash_v2_5` で読む。Gemini Live の声は再生しない。API キーと声の ID はサーバーだけが使い、ブラウザには渡さない。
 
+返事が来るまでの間は、「うんうん。」「いい質問だね。」などの短い相槌を先に流す。相槌の音声は起動時に用意しておく。
+
 ## Vercel で公開する
 
 1. Vercel で New Project し、この GitHub リポジトリを選ぶ

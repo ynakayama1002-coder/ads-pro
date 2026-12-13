@@ -1,4 +1,5 @@
 import { takeSpeakableChunks } from "./speech-text.js";
+import { suggestPoseFromText } from "./pose.js";
 
 const WS_URL =
   "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained";
@@ -42,6 +43,7 @@ let speechBuffer = "";
 let speakGeneration = 0;
 let pendingSpeech = 0;
 let speechQueue = Promise.resolve();
+let poseSetThisTurn = false;
 const activeSources = new Set();
 
 function setStatus(text) {
@@ -80,20 +82,26 @@ function normalizeText(text) {
     .replace(/[、。！？!?\s「」『』・…]/g, "");
 }
 
-function setPose(pose) {
-  if (!POSES.has(pose) || pose === currentPose) {
-    if (POSES.has(pose)) {
-      currentPose = pose;
-      updateCharacterImage();
-    }
-    return;
-  }
+function setPose(pose, { animate = true } = {}) {
+  if (!POSES.has(pose)) return;
+  const changed = pose !== currentPose;
   currentPose = pose;
-  characterStageEl.className = `stage character-stage pose-${pose} pop`;
+  poseSetThisTurn = true;
+  characterStageEl.classList.remove("pop");
+  characterStageEl.className = `stage character-stage pose-${pose}`;
   updateCharacterImage();
+  if (!animate && !changed) return;
+  // 同じポーズでも、もう一度選ばれたら動きを見せる
+  void characterStageEl.offsetWidth;
+  characterStageEl.classList.add("pop");
   window.setTimeout(() => {
     characterStageEl.classList.remove("pop");
-  }, 450);
+  }, 600);
+}
+
+function ensurePoseForTurn(text) {
+  if (poseSetThisTurn || greetingInProgress) return;
+  setPose(suggestPoseFromText(text));
 }
 
 function frameEnergies(channel, sampleRate) {
@@ -158,6 +166,7 @@ function ensureBotBubble() {
 
 function finishTurnBubbles() {
   const completed = botTranscript.trim();
+  if (completed) ensurePoseForTurn(completed);
   if (completed) {
     const normalized = normalizeText(completed);
     if (
@@ -181,6 +190,7 @@ function finishTurnBubbles() {
   botBubble = null;
   userTranscript = "";
   botTranscript = "";
+  poseSetThisTurn = false;
 }
 
 function floatTo16BitPCM(float32Array) {
@@ -531,7 +541,7 @@ function buildSetupMessage(session) {
               name: "set_pose",
               behavior: "NON_BLOCKING",
               description:
-                "返事の内容に合うキャラクターのポーズを選ぶ。必要なときだけ呼ぶ。",
+                "返事のたびに必ず1回呼ぶ。内容に合うポーズを選ぶ。ほめは thumbsup、図は point、説明は teach、大喜びは clap、あいさつは wave。",
               parameters: {
                 type: "OBJECT",
                 properties: {
@@ -547,7 +557,7 @@ function buildSetupMessage(session) {
               name: "show_diagram",
               behavior: "NON_BLOCKING",
               description:
-                "小学低学年向けの図解を画面に出す。たとえ話と一緒に使う。",
+                "小学低学年向けの図解を画面に出す。呼ぶときは先に set_pose で point にする。",
               parameters: {
                 type: "OBJECT",
                 properties: {
@@ -673,6 +683,9 @@ function handleServerMessage(message, session) {
     userTranscript += sc.inputTranscription.text;
     bubble.textContent = userTranscript;
     scheduleHiragana(bubble, userTranscript);
+    if (!modelTurnActive && !greetingInProgress) {
+      setPose("teach", { animate: currentPose !== "teach" });
+    }
   }
 
   if (sc.outputTranscription?.text) {
@@ -693,6 +706,7 @@ function handleServerMessage(message, session) {
     if (duplicate) {
       speechBuffer = "";
     } else {
+      if (!modelTurnActive) poseSetThisTurn = false;
       modelTurnActive = true;
       const bubble = ensureBotBubble();
       botTranscript += incoming;
@@ -792,7 +806,7 @@ async function connect() {
     if (!health.hasVoiceId) missing.push("ELEVENLABS_VOICE_ID");
     if (missing.length) {
       throw new Error(
-        `.env.local に ${missing.join(" と ")} を入れて、起動し直してください。`,
+        `設定に ${missing.join(" と ")} を入れて、起動し直してください。手元は .env.local、Vercel は Environment Variables です。`,
       );
     }
     setStatus("あいさつしています…");

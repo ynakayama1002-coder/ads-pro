@@ -14,7 +14,12 @@
         <p class="sub">「なぜ？」を、やさしく・みじかく・図でも説明するよ</p>
       </header>
 
-      <section class="stage-grid" aria-label="キャラクターと図解">
+      <section class="controls">
+        <button id="connectBtn" type="button">はじめる</button>
+        <p id="status" class="status">まだつながっていません</p>
+      </section>
+
+      <section class="talk-grid" aria-label="キャラクターとトーク">
         <div id="characterStage" class="stage character-stage pose-wave">
           <img
             id="character"
@@ -25,26 +30,21 @@
           <p id="poseLabel" class="pose-label">pose: wave</p>
         </div>
 
-        <div class="stage diagram-stage">
-          <div class="diagram-head">
-            <h2>図解</h2>
-            <p id="diagramHint" class="diagram-hint">質問すると、ここに絵が出るよ</p>
-          </div>
-          <div id="diagramPanel" class="diagram-panel empty" aria-live="polite">
-            <div class="diagram-placeholder">
-              <span>まだ図はないよ</span>
-              <small>空・にじ・雨・植物などを話してみてね</small>
-            </div>
+        <section id="chat" class="chat stage" aria-live="polite" aria-label="会話"></section>
+      </section>
+
+      <section class="stage diagram-stage" aria-label="図解">
+        <div class="diagram-head">
+          <h2>図解</h2>
+          <p id="diagramHint" class="diagram-hint">質問すると、ここに絵が出るよ</p>
+        </div>
+        <div id="diagramPanel" class="diagram-panel empty" aria-live="polite">
+          <div class="diagram-placeholder">
+            <span>まだ図はないよ</span>
+            <small>空・にじ・雨・植物などを話してみてね</small>
           </div>
         </div>
       </section>
-
-      <section class="controls">
-        <button id="connectBtn" type="button">はじめる</button>
-        <p id="status" class="status">まだつながっていません</p>
-      </section>
-
-      <section id="chat" class="chat" aria-live="polite" aria-label="会話"></section>
     </main>
     <script type="module" src="/app.js"></script>
   </body>

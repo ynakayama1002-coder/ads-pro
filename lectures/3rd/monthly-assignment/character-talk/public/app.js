@@ -32,12 +32,41 @@ let userTranscript = "";
 let botTranscript = "";
 let modelSpeaking = false;
 let greetingRequested = false;
+let greetingInProgress = false;
+let micStarted = false;
 let lastCompletedBotText = "";
 let suppressAudioUntil = 0;
+let hiraganaTimer = null;
 const activeSources = new Set();
 
 function setStatus(text) {
   statusEl.textContent = text;
+}
+
+async function toHiragana(text) {
+  const value = String(text || "");
+  if (!value.trim()) return value;
+  try {
+    const res = await fetch("/api/hiragana", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: value }),
+    });
+    const data = await res.json();
+    if (!res.ok) return value;
+    return data.hiragana || value;
+  } catch {
+    return value;
+  }
+}
+
+function scheduleHiragana(bubble, rawText) {
+  if (!bubble) return;
+  window.clearTimeout(hiraganaTimer);
+  hiraganaTimer = window.setTimeout(async () => {
+    const hira = await toHiragana(rawText);
+    if (bubble.isConnected) bubble.textContent = hira;
+  }, 180);
 }
 
 function normalizeText(text) {
@@ -106,6 +135,7 @@ function finishTurnBubbles() {
   if (completed) {
     const normalized = normalizeText(completed);
     if (
+      !greetingInProgress &&
       lastCompletedBotText &&
       (normalized === lastCompletedBotText ||
         normalized.startsWith(lastCompletedBotText) ||
@@ -116,6 +146,10 @@ function finishTurnBubbles() {
     } else {
       lastCompletedBotText = normalized;
     }
+  }
+  if (greetingInProgress) {
+    greetingInProgress = false;
+    void ensureMicrophoneStarted();
   }
   userBubble = null;
   botBubble = null;
@@ -194,7 +228,7 @@ function stopPlayback() {
 
 function playPcm16Base64(base64Audio) {
   if (!audioContext) return;
-  if (Date.now() < suppressAudioUntil) return;
+  if (!greetingInProgress && Date.now() < suppressAudioUntil) return;
 
   modelSpeaking = true;
   const pcmBuffer = base64ToArrayBuffer(base64Audio);
@@ -339,7 +373,7 @@ function svgSun() {
   </svg>`;
 }
 
-function renderDiagram({ title, kind, note, points }) {
+async function renderDiagram({ title, kind, note, points }) {
   const map = {
     sky_blue: svgSkyBlue,
     rainbow: svgRainbow,
@@ -351,23 +385,28 @@ function renderDiagram({ title, kind, note, points }) {
   const list = Array.isArray(points)
     ? points.filter(Boolean).slice(0, 4)
     : [];
+  const [titleHira, noteHira, ...pointHira] = await Promise.all([
+    toHiragana(title || "ずかい"),
+    note ? toHiragana(note) : Promise.resolve(""),
+    ...list.map((item) => toHiragana(item)),
+  ]);
 
   diagramPanelEl.classList.remove("empty");
   diagramPanelEl.innerHTML = `
     <div class="diagram-card">
-      <h3>${escapeHtml(title || "図解")}</h3>
+      <h3>${escapeHtml(titleHira || "ずかい")}</h3>
       ${svg}
       ${
-        list.length
-          ? `<ul class="diagram-bullets">${list
+        pointHira.length
+          ? `<ul class="diagram-bullets">${pointHira
               .map((item) => `<li>${escapeHtml(item)}</li>`)
               .join("")}</ul>`
           : ""
       }
-      ${note ? `<p class="note">${escapeHtml(note)}</p>` : ""}
+      ${noteHira ? `<p class="note">${escapeHtml(noteHira)}</p>` : ""}
     </div>
   `;
-  diagramHintEl.textContent = "いまの説明の図だよ";
+  diagramHintEl.textContent = "いまのせつめいのずだよ";
   setPose("point");
 }
 
@@ -451,18 +490,19 @@ function buildSetupMessage(session) {
   };
 }
 
-function requestGreeting(greeting) {
+function requestGreeting(session) {
   if (greetingRequested || !socket || socket.readyState !== WebSocket.OPEN) {
     return;
   }
   greetingRequested = true;
+  greetingInProgress = true;
   setPose("wave");
-  const line = greeting || GREETING_FALLBACK;
-  // 吹き出しにも先に出して、起動時の一言を見えやすくする
-  const bubble = appendBubble("bot", line);
+  const line = session?.greeting || GREETING_FALLBACK;
+  const shown = session?.greetingHiragana || line;
+  // 吹き出しは先に出す。重複抑制用の lastCompletedBotText は話し終わりまで入れない
+  const bubble = appendBubble("bot", shown);
   botBubble = bubble;
   botTranscript = line;
-  lastCompletedBotText = normalizeText(line);
 
   socket.send(
     JSON.stringify({
@@ -473,8 +513,8 @@ function requestGreeting(greeting) {
             parts: [
               {
                 text:
-                  `最初の一言として、次の文だけを一度だけ話してください。追加説明はしないでください。` +
-                  `文: ${line}`,
+                  `これはシステムからの起動指示です。次の文だけを、いま一度だけ声に出して話してください。` +
+                  `前置きも追加説明もしないでください。文: ${line}`,
               },
             ],
           },
@@ -483,6 +523,15 @@ function requestGreeting(greeting) {
       },
     }),
   );
+
+  // 万一 turnComplete が来なくても、数秒後にはマイクを開く
+  window.setTimeout(() => {
+    if (greetingInProgress) {
+      greetingInProgress = false;
+      lastCompletedBotText = normalizeText(line);
+      void ensureMicrophoneStarted();
+    }
+  }, 7000);
 }
 
 async function handleToolCall(toolCall) {
@@ -498,7 +547,7 @@ async function handleToolCall(toolCall) {
         scheduling: "SILENT",
       });
     } else if (fc.name === "show_diagram") {
-      renderDiagram(args);
+      void renderDiagram(args);
       functionResponses.push({
         id: fc.id,
         name: fc.name,
@@ -522,8 +571,7 @@ async function handleToolCall(toolCall) {
 function handleServerMessage(message, session) {
   if (message.setupComplete) {
     setStatus("最初のあいさつを話します…");
-    requestGreeting(session?.greeting);
-    setStatus("マイクに話しかけてください");
+    requestGreeting(session);
     return;
   }
 
@@ -541,14 +589,18 @@ function handleServerMessage(message, session) {
   if (!sc) return;
 
   if (sc.interrupted) {
-    stopPlayback();
-    suppressAudioUntil = Date.now() + 250;
+    // 起動あいさつ中の割り込みは無視して再生を続けさせる
+    if (!greetingInProgress) {
+      stopPlayback();
+      suppressAudioUntil = Date.now() + 250;
+    }
   }
 
   if (sc.inputTranscription?.text) {
     const bubble = ensureUserBubble();
     userTranscript += sc.inputTranscription.text;
     bubble.textContent = userTranscript;
+    scheduleHiragana(bubble, userTranscript);
   }
 
   if (sc.outputTranscription?.text) {
@@ -557,7 +609,9 @@ function handleServerMessage(message, session) {
     const normalizedIncoming = normalizeText(maybeFull);
 
     // ツール後などに同じ答えがもう一度始まったら、二回目の吹き出しを作らない
+    // ただし起動あいさつ中は抑制しない
     if (
+      !greetingInProgress &&
       !botBubble &&
       lastCompletedBotText &&
       (normalizedIncoming === lastCompletedBotText ||
@@ -571,6 +625,7 @@ function handleServerMessage(message, session) {
     const bubble = ensureBotBubble();
     botTranscript += incoming;
     bubble.textContent = botTranscript;
+    scheduleHiragana(bubble, botTranscript);
   }
 
   const parts = sc.modelTurn?.parts || [];
@@ -607,7 +662,7 @@ async function startMicrophone() {
   processor = ctx.createScriptProcessor(4096, 1, 1);
   processor.onaudioprocess = (event) => {
     if (!active || !socket || socket.readyState !== WebSocket.OPEN) return;
-    if (modelSpeaking) return;
+    if (greetingInProgress || modelSpeaking) return;
 
     const input = event.inputBuffer.getChannelData(0);
     const down = downsampleTo16k(input, ctx.sampleRate);
@@ -630,6 +685,13 @@ async function startMicrophone() {
   silentGain.connect(ctx.destination);
 }
 
+async function ensureMicrophoneStarted() {
+  if (micStarted || !active) return;
+  micStarted = true;
+  await startMicrophone();
+  setStatus("マイクに話しかけてください");
+}
+
 function stopMicrophone() {
   processor?.disconnect();
   sourceNode?.disconnect();
@@ -645,8 +707,11 @@ async function connect() {
   connectBtn.disabled = true;
   setStatus("接続準備中…");
   greetingRequested = false;
+  greetingInProgress = false;
+  micStarted = false;
   lastCompletedBotText = "";
   try {
+    // ブラウザの自動再生制限回避のため、クリック直後に AudioContext を起こす
     await ensureAudioContext();
     const res = await fetch("/api/session");
     const session = await res.json();
@@ -683,6 +748,8 @@ async function connect() {
     ws.addEventListener("close", () => {
       active = false;
       modelSpeaking = false;
+      greetingInProgress = false;
+      micStarted = false;
       stopMicrophone();
       stopPlayback();
       connectBtn.disabled = false;
@@ -692,16 +759,18 @@ async function connect() {
       socket = null;
     });
 
-    await startMicrophone();
+    // マイクはあいさつ後に開く（先に開くとあいさつが割り込まれやすい）
     active = true;
     connectBtn.disabled = false;
     connectBtn.classList.add("connected");
     connectBtn.textContent = "おわる";
-    setStatus(`つながっています（${session.model}）。話しかけてください`);
+    setStatus(`つながっています（${session.model}）。あいさつ準備中…`);
   } catch (error) {
     console.error(error);
     active = false;
     modelSpeaking = false;
+    greetingInProgress = false;
+    micStarted = false;
     stopMicrophone();
     stopPlayback();
     socket?.close();
@@ -716,6 +785,8 @@ async function connect() {
 function disconnect() {
   active = false;
   modelSpeaking = false;
+  greetingInProgress = false;
+  micStarted = false;
   stopMicrophone();
   stopPlayback();
   socket?.close();

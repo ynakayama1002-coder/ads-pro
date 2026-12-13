@@ -4,6 +4,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { GoogleGenAI } from "@google/genai";
+import Kuroshiro from "kuroshiro";
+import KuromojiAnalyzer from "kuroshiro-analyzer-kuromoji";
 
 dotenv.config({ path: ".env.local" });
 
@@ -14,6 +16,21 @@ const GREETING =
   "今日は何が気になったかな？「色々ななぜ」を聞いてね。";
 
 const POSE_NAMES = ["wave", "teach", "point", "thumbsup", "clap"];
+
+const KuroshiroCtor = Kuroshiro.default || Kuroshiro;
+const kuroshiro = new KuroshiroCtor();
+let hiraganaReady = false;
+
+async function initHiragana() {
+  await kuroshiro.init(new KuromojiAnalyzer());
+  hiraganaReady = true;
+}
+
+async function toHiragana(text) {
+  if (!text) return "";
+  if (!hiraganaReady) return text;
+  return kuroshiro.convert(text, { to: "hiragana", mode: "normal" });
+}
 
 function requireGeminiKey() {
   const key = process.env.GEMINI_API_KEY?.trim();
@@ -51,7 +68,19 @@ app.get("/api/health", (_req, res) => {
     ok: true,
     hasGeminiKey: Boolean(process.env.GEMINI_API_KEY?.trim()),
     model: MODEL,
+    hiraganaReady,
   });
+});
+
+app.post("/api/hiragana", async (req, res) => {
+  try {
+    const text = String(req.body?.text || "");
+    const hiragana = await toHiragana(text);
+    res.json({ hiragana });
+  } catch (error) {
+    console.error("[/api/hiragana]", error);
+    res.status(500).json({ error: "ひらがな変換に失敗しました。" });
+  }
 });
 
 app.get("/api/session", async (_req, res) => {
@@ -76,6 +105,8 @@ app.get("/api/session", async (_req, res) => {
       throw new Error("一時トークンの取得に失敗しました。");
     }
 
+    const greetingHiragana = await toHiragana(GREETING);
+
     res.json({
       token: token.name,
       model: MODEL,
@@ -83,6 +114,7 @@ app.get("/api/session", async (_req, res) => {
       poses: POSE_NAMES,
       voiceName: "Kore",
       greeting: GREETING,
+      greetingHiragana,
     });
   } catch (error) {
     console.error("[/api/session]", error);
@@ -95,6 +127,7 @@ app.get("/api/session", async (_req, res) => {
 app.use("/images", express.static(path.join(__dirname, "images")));
 app.use(express.static(path.join(__dirname, "public")));
 
+await initHiragana();
 app.listen(PORT, () => {
   console.log(`Character talk: http://localhost:${PORT}`);
 });

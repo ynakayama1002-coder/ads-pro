@@ -15,5 +15,16 @@ npm start
 
 ## 必要なもの
 
-- `.env.local` に `GEMINI_API_KEY=`（Commit しない）
-- 手順4で使う `ELEVENLABS_API_KEY=` は、今は空でよい
+`.env.local` に次の3行を書く。このファイルは Commit しない。
+
+```text
+GEMINI_API_KEY=
+ELEVENLABS_API_KEY=
+ELEVENLABS_VOICE_ID=
+```
+
+- `GEMINI_API_KEY` は Google AI Studio のキー
+- `ELEVENLABS_API_KEY` は ElevenLabs の API キー
+- `ELEVENLABS_VOICE_ID` は作った声の ID（API キーとは別）
+
+声は ElevenLabs の `eleven_flash_v2_5` で読む。Gemini Live の声は再生しない。API キーと声の ID はサーバーだけが使い、ブラウザには渡さない。

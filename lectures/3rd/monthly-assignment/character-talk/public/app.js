@@ -1,3 +1,5 @@
+import { takeSpeakableChunks } from "./speech-text.js";
+
 const WS_URL =
   "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained";
 
@@ -11,7 +13,6 @@ const diagramHintEl = document.getElementById("diagramHint");
 
 const POSES = new Set(["wave", "teach", "point", "thumbsup", "clap"]);
 const INPUT_SAMPLE_RATE = 16000;
-const OUTPUT_SAMPLE_RATE = 24000;
 const GREETING_FALLBACK =
   "今日は何が気になったかな？「色々ななぜ」を聞いてね。";
 
@@ -30,14 +31,17 @@ let botBubble = null;
 let userTranscript = "";
 let botTranscript = "";
 let modelSpeaking = false;
+let modelTurnActive = false;
 let greetingRequested = false;
 let greetingInProgress = false;
 let greetingDone = false;
-let mouthTimer = null;
 let micStarted = false;
 let lastCompletedBotText = "";
-let suppressAudioUntil = 0;
 let hiraganaTimer = null;
+let speechBuffer = "";
+let speakGeneration = 0;
+let pendingSpeech = 0;
+let speechQueue = Promise.resolve();
 const activeSources = new Set();
 
 function setStatus(text) {
@@ -92,9 +96,32 @@ function setPose(pose) {
   }, 450);
 }
 
-function mouthFromRms(rms) {
-  if (rms > 0.045) return "open";
-  if (rms > 0.018) return "half";
+function frameEnergies(channel, sampleRate) {
+  const size = Math.max(1, Math.floor(sampleRate * 0.05));
+  const frames = [];
+  for (let i = 0; i < channel.length; i += size) {
+    let sum = 0;
+    const end = Math.min(channel.length, i + size);
+    for (let j = i; j < end; j += 1) sum += channel[j] * channel[j];
+    frames.push(Math.sqrt(sum / (end - i)));
+  }
+  return frames;
+}
+
+function percentile(values, p) {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const index = Math.min(
+    sorted.length - 1,
+    Math.max(0, Math.floor(p * (sorted.length - 1))),
+  );
+  return sorted[index];
+}
+
+function mouthFromEnergy(energy, quiet, loud) {
+  if (loud < 0.008) return "closed";
+  if (energy >= loud) return "open";
+  if (energy >= quiet) return "half";
   return "closed";
 }
 
@@ -176,15 +203,6 @@ function arrayBufferToBase64(buffer) {
   return btoa(binary);
 }
 
-function base64ToArrayBuffer(base64) {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes.buffer;
-}
-
 function downsampleTo16k(float32Array, inputRate) {
   if (inputRate === INPUT_SAMPLE_RATE) return float32Array;
   const ratio = inputRate / INPUT_SAMPLE_RATE;
@@ -220,53 +238,125 @@ function stopPlayback() {
   }
   activeSources.clear();
   nextPlayTime = 0;
-  modelSpeaking = false;
   mouthLevel = "closed";
   updateCharacterImage();
 }
 
-function playPcm16Base64(base64Audio) {
-  if (!audioContext) return;
-  if (!greetingInProgress && Date.now() < suppressAudioUntil) return;
+function playBufferWithMouth(audioBuffer) {
+  return new Promise((resolve) => {
+    const ctx = audioContext;
+    const source = ctx.createBufferSource();
+    source.buffer = audioBuffer;
+    source.connect(ctx.destination);
+    const startAt = Math.max(ctx.currentTime + 0.05, nextPlayTime);
+    source.start(startAt);
+    nextPlayTime = startAt + audioBuffer.duration;
+    activeSources.add(source);
 
-  modelSpeaking = true;
-  const pcmBuffer = base64ToArrayBuffer(base64Audio);
-  const view = new DataView(pcmBuffer);
-  const sampleCount = Math.floor(pcmBuffer.byteLength / 2);
-  if (sampleCount <= 0) return;
+    const channel = audioBuffer.getChannelData(0);
+    const frames = frameEnergies(channel, audioBuffer.sampleRate);
+    const quiet = percentile(frames, 0.38);
+    const loud = percentile(frames, 0.72);
+    let raf = 0;
+    const tick = () => {
+      if (!activeSources.has(source)) return;
+      const elapsed = ctx.currentTime - startAt;
+      if (elapsed >= 0 && frames.length) {
+        const index = Math.min(frames.length - 1, Math.floor(elapsed / 0.05));
+        const level = mouthFromEnergy(frames[index] || 0, quiet, loud);
+        if (level !== mouthLevel) {
+          mouthLevel = level;
+          updateCharacterImage();
+        }
+      }
+      if (ctx.currentTime < startAt + audioBuffer.duration) {
+        raf = requestAnimationFrame(tick);
+      }
+    };
+    raf = requestAnimationFrame(tick);
 
-  const floatData = new Float32Array(sampleCount);
-  let sumSquares = 0;
-  for (let i = 0; i < sampleCount; i += 1) {
-    const sample = view.getInt16(i * 2, true) / 0x8000;
-    floatData[i] = sample;
-    sumSquares += sample * sample;
+    source.onended = () => {
+      cancelAnimationFrame(raf);
+      activeSources.delete(source);
+      if (activeSources.size === 0) {
+        mouthLevel = "closed";
+        updateCharacterImage();
+      }
+      resolve();
+    };
+  });
+}
+
+function cancelSpeech() {
+  speakGeneration += 1;
+  pendingSpeech = 0;
+  speechBuffer = "";
+  speechQueue = Promise.resolve();
+  modelSpeaking = false;
+  stopPlayback();
+}
+
+function settleSpeech() {
+  if (pendingSpeech === 0 && activeSources.size === 0) {
+    modelSpeaking = false;
+    mouthLevel = "closed";
+    updateCharacterImage();
   }
-  const rms = Math.sqrt(sumSquares / Math.max(sampleCount, 1));
-  mouthLevel = mouthFromRms(rms);
-  updateCharacterImage();
+}
 
-  const audioBuffer = audioContext.createBuffer(
-    1,
-    floatData.length,
-    OUTPUT_SAMPLE_RATE,
-  );
-  audioBuffer.copyToChannel(floatData, 0);
-  const source = audioContext.createBufferSource();
-  source.buffer = audioBuffer;
-  source.connect(audioContext.destination);
-  const startAt = Math.max(audioContext.currentTime + 0.02, nextPlayTime);
-  source.start(startAt);
-  nextPlayTime = startAt + audioBuffer.duration;
-  activeSources.add(source);
-  source.onended = () => {
-    activeSources.delete(source);
-    if (activeSources.size === 0 && audioContext.currentTime >= nextPlayTime - 0.05) {
-      modelSpeaking = false;
-      mouthLevel = "closed";
-      updateCharacterImage();
+async function playElevenLabs(text, generation) {
+  const res = await fetch("/api/speak", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text }),
+    signal: AbortSignal.timeout(20000),
+  });
+  if (generation !== speakGeneration) return;
+  if (!res.ok) {
+    let message = "読み上げに失敗しました";
+    try {
+      const data = await res.json();
+      if (data?.error) message = data.error;
+    } catch {
+      // エラー本文が JSON でないときは定型文のまま
     }
-  };
+    throw new Error(message);
+  }
+  const bytes = await res.arrayBuffer();
+  if (generation !== speakGeneration) return;
+  const ctx = await ensureAudioContext();
+  const audioBuffer = await ctx.decodeAudioData(bytes.slice(0));
+  if (generation !== speakGeneration) return;
+  modelSpeaking = true;
+  await playBufferWithMouth(audioBuffer);
+}
+
+function enqueueSpeech(text) {
+  const generation = speakGeneration;
+  const line = String(text || "").trim();
+  if (!line) return Promise.resolve();
+  pendingSpeech += 1;
+  modelSpeaking = true;
+  const job = speechQueue.then(() => playElevenLabs(line, generation));
+  speechQueue = job.finally(() => {
+    if (generation !== speakGeneration) return;
+    pendingSpeech = Math.max(0, pendingSpeech - 1);
+    settleSpeech();
+  });
+  return job;
+}
+
+function pushSpeechText(delta) {
+  speechBuffer += delta;
+  const taken = takeSpeakableChunks(speechBuffer, { flush: false });
+  speechBuffer = taken.rest;
+  for (const sentence of taken.sentences) void enqueueSpeech(sentence);
+}
+
+function flushSpeechText() {
+  const taken = takeSpeakableChunks(speechBuffer, { flush: true });
+  speechBuffer = taken.rest;
+  for (const sentence of taken.sentences) void enqueueSpeech(sentence);
 }
 
 function parseArgs(fc) {
@@ -493,10 +583,6 @@ function finishGreeting() {
   if (greetingDone) return;
   greetingDone = true;
   greetingInProgress = false;
-  if (mouthTimer) {
-    window.clearInterval(mouthTimer);
-    mouthTimer = null;
-  }
   mouthLevel = "closed";
   updateCharacterImage();
   lastCompletedBotText = normalizeText(GREETING_FALLBACK);
@@ -505,7 +591,7 @@ function finishGreeting() {
   if (active) void ensureMicrophoneStarted();
 }
 
-function speakGreetingNow() {
+async function speakGreetingNow() {
   if (greetingRequested) return;
   greetingRequested = true;
   greetingInProgress = true;
@@ -518,31 +604,14 @@ function speakGreetingNow() {
   botBubble = bubble;
   botTranscript = line;
 
-  mouthTimer = window.setInterval(() => {
-    mouthLevel = mouthLevel === "open" ? "half" : "open";
-    updateCharacterImage();
-  }, 160);
-
-  const utter = new SpeechSynthesisUtterance(line);
-  utter.lang = "ja-JP";
-  utter.rate = 1;
-  const voices = window.speechSynthesis?.getVoices?.() || [];
-  const ja = voices.find((voice) =>
-    String(voice.lang || "").toLowerCase().startsWith("ja"),
-  );
-  if (ja) utter.voice = ja;
-  utter.onend = finishGreeting;
-  utter.onerror = finishGreeting;
-
   try {
-    window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(utter);
+    await enqueueSpeech(line);
   } catch (error) {
     console.error(error);
+    setStatus(error.message || "あいさつの読み上げに失敗しました");
+  } finally {
     finishGreeting();
   }
-
-  window.setTimeout(finishGreeting, 9000);
 }
 
 async function handleToolCall(toolCall) {
@@ -599,14 +668,6 @@ function handleServerMessage(message, session) {
   const sc = message.serverContent;
   if (!sc) return;
 
-  if (sc.interrupted) {
-    // 起動あいさつ中の割り込みは無視して再生を続けさせる
-    if (!greetingInProgress) {
-      stopPlayback();
-      suppressAudioUntil = Date.now() + 250;
-    }
-  }
-
   if (sc.inputTranscription?.text) {
     const bubble = ensureUserBubble();
     userTranscript += sc.inputTranscription.text;
@@ -621,39 +682,37 @@ function handleServerMessage(message, session) {
 
     // ツール後などに同じ答えがもう一度始まったら、二回目の吹き出しを作らない
     // ただし起動あいさつ中は抑制しない
-    if (
+    const duplicate =
       !greetingInProgress &&
       !botBubble &&
       lastCompletedBotText &&
       (normalizedIncoming === lastCompletedBotText ||
         normalizedIncoming.startsWith(lastCompletedBotText) ||
-        lastCompletedBotText.startsWith(normalizedIncoming))
-    ) {
-      suppressAudioUntil = Date.now() + 1500;
-      return;
-    }
+        lastCompletedBotText.startsWith(normalizedIncoming));
 
-    const bubble = ensureBotBubble();
-    botTranscript += incoming;
-    bubble.textContent = botTranscript;
-    scheduleHiragana(bubble, botTranscript);
+    if (duplicate) {
+      speechBuffer = "";
+    } else {
+      modelTurnActive = true;
+      const bubble = ensureBotBubble();
+      botTranscript += incoming;
+      bubble.textContent = botTranscript;
+      scheduleHiragana(bubble, botTranscript);
+      pushSpeechText(incoming);
+    }
   }
 
-  const parts = sc.modelTurn?.parts || [];
-  for (const part of parts) {
-    const inline = part.inlineData;
-    if (!inline?.data) continue;
-    const mime = String(inline.mimeType || "audio/pcm");
-    if (mime.includes("audio") || !inline.mimeType) {
-      playPcm16Base64(inline.data);
-    }
+  // Gemini Live の音声データは捨てる。文字だけを ElevenLabs で読む。
+  if (sc.interrupted && !greetingInProgress) {
+    cancelSpeech();
+    modelTurnActive = false;
+  } else if (sc.generationComplete || sc.turnComplete) {
+    flushSpeechText();
   }
 
   if (sc.turnComplete) {
     finishTurnBubbles();
-    modelSpeaking = false;
-    mouthLevel = "closed";
-    updateCharacterImage();
+    modelTurnActive = false;
   }
 }
 
@@ -673,7 +732,7 @@ async function startMicrophone() {
   processor = ctx.createScriptProcessor(4096, 1, 1);
   processor.onaudioprocess = (event) => {
     if (!active || !socket || socket.readyState !== WebSocket.OPEN) return;
-    if (greetingInProgress || modelSpeaking) return;
+    if (greetingInProgress || modelSpeaking || modelTurnActive) return;
 
     const input = event.inputBuffer.getChannelData(0);
     const down = downsampleTo16k(input, ctx.sampleRate);
@@ -716,16 +775,28 @@ function stopMicrophone() {
 
 async function connect() {
   connectBtn.disabled = true;
-  setStatus("あいさつしています…");
+  setStatus("準備しています…");
   greetingRequested = false;
   greetingInProgress = false;
   greetingDone = false;
   micStarted = false;
   lastCompletedBotText = "";
-  // クリック直後に読まないと、ブラウザが音声を止める
-  speakGreetingNow();
+  speechBuffer = "";
   try {
     await ensureAudioContext();
+    const healthRes = await fetch("/api/health");
+    const health = await healthRes.json();
+    const missing = [];
+    if (!health.hasGeminiKey) missing.push("GEMINI_API_KEY");
+    if (!health.hasElevenLabsKey) missing.push("ELEVENLABS_API_KEY");
+    if (!health.hasVoiceId) missing.push("ELEVENLABS_VOICE_ID");
+    if (missing.length) {
+      throw new Error(
+        `.env.local に ${missing.join(" と ")} を入れて、起動し直してください。`,
+      );
+    }
+    setStatus("あいさつしています…");
+    void speakGreetingNow();
     const res = await fetch("/api/session");
     const session = await res.json();
     if (!res.ok) throw new Error(session.error || "セッション取得に失敗");
@@ -759,16 +830,20 @@ async function connect() {
     });
 
     ws.addEventListener("close", () => {
+      const wasActive = active;
       active = false;
-      modelSpeaking = false;
+      greetingDone = true;
       greetingInProgress = false;
+      modelTurnActive = false;
       micStarted = false;
+      cancelSpeech();
       stopMicrophone();
-      stopPlayback();
       connectBtn.disabled = false;
       connectBtn.classList.remove("connected");
       connectBtn.textContent = "はじめる";
-      setStatus("切断しました。もう一度「はじめる」を押してください");
+      if (wasActive) {
+        setStatus("切断しました。もう一度「はじめる」を押してください");
+      }
       socket = null;
     });
 
@@ -785,11 +860,12 @@ async function connect() {
   } catch (error) {
     console.error(error);
     active = false;
-    modelSpeaking = false;
+    greetingDone = true;
     greetingInProgress = false;
+    modelTurnActive = false;
     micStarted = false;
+    cancelSpeech();
     stopMicrophone();
-    stopPlayback();
     socket?.close();
     socket = null;
     connectBtn.disabled = false;
@@ -801,17 +877,12 @@ async function connect() {
 
 function disconnect() {
   active = false;
-  modelSpeaking = false;
+  modelTurnActive = false;
   greetingInProgress = false;
   greetingDone = true;
   micStarted = false;
-  if (mouthTimer) {
-    window.clearInterval(mouthTimer);
-    mouthTimer = null;
-  }
-  window.speechSynthesis?.cancel();
+  cancelSpeech();
   stopMicrophone();
-  stopPlayback();
   socket?.close();
   socket = null;
   connectBtn.classList.remove("connected");

@@ -33,6 +33,8 @@ let botTranscript = "";
 let modelSpeaking = false;
 let greetingRequested = false;
 let greetingInProgress = false;
+let greetingDone = false;
+let mouthTimer = null;
 let micStarted = false;
 let lastCompletedBotText = "";
 let suppressAudioUntil = 0;
@@ -490,48 +492,60 @@ function buildSetupMessage(session) {
   };
 }
 
-function requestGreeting(session) {
-  if (greetingRequested || !socket || socket.readyState !== WebSocket.OPEN) {
-    return;
+function finishGreeting() {
+  if (greetingDone) return;
+  greetingDone = true;
+  greetingInProgress = false;
+  if (mouthTimer) {
+    window.clearInterval(mouthTimer);
+    mouthTimer = null;
   }
+  mouthLevel = "closed";
+  updateCharacterImage();
+  lastCompletedBotText = normalizeText(GREETING_FALLBACK);
+  botBubble = null;
+  botTranscript = "";
+  if (active) void ensureMicrophoneStarted();
+}
+
+function speakGreetingNow() {
+  if (greetingRequested) return;
   greetingRequested = true;
   greetingInProgress = true;
+  greetingDone = false;
   setPose("wave");
-  const line = session?.greeting || GREETING_FALLBACK;
-  const shown = session?.greetingHiragana || line;
-  // 吹き出しは先に出す。重複抑制用の lastCompletedBotText は話し終わりまで入れない
+
+  const line = GREETING_FALLBACK;
+  const shown = "きょうはなにがきになったかな？「いろいろななぜ」をきいてね。";
   const bubble = appendBubble("bot", shown);
   botBubble = bubble;
   botTranscript = line;
 
-  socket.send(
-    JSON.stringify({
-      clientContent: {
-        turns: [
-          {
-            role: "user",
-            parts: [
-              {
-                text:
-                  `これはシステムからの起動指示です。次の文だけを、いま一度だけ声に出して話してください。` +
-                  `前置きも追加説明もしないでください。文: ${line}`,
-              },
-            ],
-          },
-        ],
-        turnComplete: true,
-      },
-    }),
-  );
+  mouthTimer = window.setInterval(() => {
+    mouthLevel = mouthLevel === "open" ? "half" : "open";
+    updateCharacterImage();
+  }, 160);
 
-  // 万一 turnComplete が来なくても、数秒後にはマイクを開く
-  window.setTimeout(() => {
-    if (greetingInProgress) {
-      greetingInProgress = false;
-      lastCompletedBotText = normalizeText(line);
-      void ensureMicrophoneStarted();
-    }
-  }, 7000);
+  const utter = new SpeechSynthesisUtterance(line);
+  utter.lang = "ja-JP";
+  utter.rate = 1;
+  const voices = window.speechSynthesis?.getVoices?.() || [];
+  const ja = voices.find((voice) =>
+    String(voice.lang || "").toLowerCase().startsWith("ja"),
+  );
+  if (ja) utter.voice = ja;
+  utter.onend = finishGreeting;
+  utter.onerror = finishGreeting;
+
+  try {
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(utter);
+  } catch (error) {
+    console.error(error);
+    finishGreeting();
+  }
+
+  window.setTimeout(finishGreeting, 9000);
 }
 
 async function handleToolCall(toolCall) {
@@ -570,8 +584,8 @@ async function handleToolCall(toolCall) {
 
 function handleServerMessage(message, session) {
   if (message.setupComplete) {
-    setStatus("最初のあいさつを話します…");
-    requestGreeting(session);
+    setStatus(greetingDone ? "マイクに話しかけてください" : "あいさつ中…");
+    if (greetingDone) void ensureMicrophoneStarted();
     return;
   }
 
@@ -705,13 +719,15 @@ function stopMicrophone() {
 
 async function connect() {
   connectBtn.disabled = true;
-  setStatus("接続準備中…");
+  setStatus("あいさつしています…");
   greetingRequested = false;
   greetingInProgress = false;
+  greetingDone = false;
   micStarted = false;
   lastCompletedBotText = "";
+  // クリック直後に読まないと、ブラウザが音声を止める
+  speakGreetingNow();
   try {
-    // ブラウザの自動再生制限回避のため、クリック直後に AudioContext を起こす
     await ensureAudioContext();
     const res = await fetch("/api/session");
     const session = await res.json();
@@ -759,12 +775,16 @@ async function connect() {
       socket = null;
     });
 
-    // マイクはあいさつ後に開く（先に開くとあいさつが割り込まれやすい）
     active = true;
     connectBtn.disabled = false;
     connectBtn.classList.add("connected");
     connectBtn.textContent = "おわる";
-    setStatus(`つながっています（${session.model}）。あいさつ準備中…`);
+    setStatus(
+      greetingDone
+        ? "マイクに話しかけてください"
+        : "あいさつ中…終わったら話しかけてください",
+    );
+    if (greetingDone) void ensureMicrophoneStarted();
   } catch (error) {
     console.error(error);
     active = false;
@@ -786,7 +806,13 @@ function disconnect() {
   active = false;
   modelSpeaking = false;
   greetingInProgress = false;
+  greetingDone = true;
   micStarted = false;
+  if (mouthTimer) {
+    window.clearInterval(mouthTimer);
+    mouthTimer = null;
+  }
+  window.speechSynthesis?.cancel();
   stopMicrophone();
   stopPlayback();
   socket?.close();

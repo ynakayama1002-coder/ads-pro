@@ -58,7 +58,7 @@ body {
 
 .talk-grid {
   display: grid;
-  grid-template-columns: minmax(180px, 280px) 1fr;
+  grid-template-columns: minmax(120px, 220px) minmax(0, 1fr);
   gap: 14px;
   align-items: stretch;
   min-height: 340px;
@@ -114,7 +114,7 @@ body {
 }
 
 .character {
-  width: min(220px, 100%);
+  width: min(180px, 100%);
   height: auto;
   object-fit: contain;
   filter: drop-shadow(0 14px 24px rgba(36, 50, 71, 0.16));
@@ -282,15 +282,15 @@ button.connected {
 
 @media (max-width: 760px) {
   .talk-grid {
-    grid-template-columns: 1fr;
-    min-height: 0;
+    grid-template-columns: minmax(96px, 34%) minmax(0, 1fr);
+    min-height: 280px;
   }
 
   .character {
-    width: min(180px, 70%);
+    width: 100%;
   }
 
   .chat {
-    min-height: 240px;
+    min-height: 280px;
   }
 }

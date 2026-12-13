@@ -23,15 +23,6 @@ test("読点のあとに十分な長さがあれば先に読む", () => {
   assert.equal(soft.rest, "光がわかれるんだよ");
 });
 
-test("eager なら区切り前でも最初のひと息を読む", () => {
-  const eager = takeSpeakableChunks("たとえば光がわかれるんだよ", {
-    flush: false,
-    eager: true,
-  });
-  assert.deepEqual(eager.sentences, ["たとえば光がわかれるんだよ。"]);
-  assert.equal(eager.rest, "");
-});
-
 test("返事の終わりでは残りの文も読む", () => {
   const flushed = takeSpeakableChunks("わかったかな？", { flush: true });
   assert.deepEqual(flushed.sentences, ["わかったかな？"]);

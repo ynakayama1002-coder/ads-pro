@@ -1,6 +1,7 @@
 import { takeSpeakableChunks } from "./speech-text.js";
 import { suggestPoseFromText } from "./pose.js";
 import { FILLER_PHRASES, pickFillerPhrase } from "./fillers.js";
+import { suggestDiagramFromText } from "./diagram-fallback.js";
 
 const WS_URL =
   "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained";
@@ -39,7 +40,6 @@ let greetingInProgress = false;
 let greetingDone = false;
 let micStarted = false;
 let lastCompletedBotText = "";
-let hiraganaTimer = null;
 let speechBuffer = "";
 let speakGeneration = 0;
 let pendingSpeech = 0;
@@ -55,6 +55,8 @@ let audioEndSent = false;
 let answerSpeechStarted = false;
 let diagramShownThisTurn = false;
 let fillerToken = 0;
+let pendingUserHiragana = null;
+let pendingBotHiragana = null;
 const FRAME_MS = 4096 / 48000 * 1000; // ScriptProcessor 想定の目安
 const QUIET_END_MS = 550;
 const fillerCache = new Map();
@@ -82,13 +84,30 @@ async function toHiragana(text) {
   }
 }
 
-function scheduleHiragana(bubble, rawText) {
-  if (!bubble) return;
-  window.clearTimeout(hiraganaTimer);
-  hiraganaTimer = window.setTimeout(async () => {
-    const hira = await toHiragana(rawText);
-    if (bubble.isConnected) bubble.textContent = hira;
-  }, 180);
+async function applyHiragana(bubble, rawText) {
+  if (!bubble?.isConnected) return;
+  const hira = await toHiragana(rawText);
+  if (bubble.isConnected) bubble.textContent = hira;
+}
+
+function queueHiraganaAfterSpeech(role, bubble, rawText) {
+  if (!bubble || !String(rawText || "").trim()) return;
+  const entry = { bubble, text: String(rawText) };
+  if (role === "user") pendingUserHiragana = entry;
+  else pendingBotHiragana = entry;
+}
+
+function flushPendingHiragana() {
+  const jobs = [];
+  if (pendingUserHiragana) {
+    jobs.push(applyHiragana(pendingUserHiragana.bubble, pendingUserHiragana.text));
+    pendingUserHiragana = null;
+  }
+  if (pendingBotHiragana) {
+    jobs.push(applyHiragana(pendingBotHiragana.bubble, pendingBotHiragana.text));
+    pendingBotHiragana = null;
+  }
+  if (jobs.length) void Promise.all(jobs);
 }
 
 function normalizeText(text) {
@@ -181,6 +200,9 @@ function ensureBotBubble() {
 
 function finishTurnBubbles() {
   const completed = botTranscript.trim();
+  const userDone = userTranscript.trim();
+  const userEl = userBubble;
+  const botEl = botBubble;
   if (completed) ensurePoseForTurn(completed);
   if (completed) {
     const normalized = normalizeText(completed);
@@ -193,13 +215,21 @@ function finishTurnBubbles() {
     ) {
       // 直前と同じ答えの再発話なら、後からできた吹き出しを消す
       if (botBubble) botBubble.remove();
+      pendingBotHiragana = null;
     } else {
       lastCompletedBotText = normalized;
+      queueHiraganaAfterSpeech("bot", botEl, completed);
     }
   }
+  if (userDone) queueHiraganaAfterSpeech("user", userEl, userDone);
+  maybeShowDiagramFallback(`${userDone}\n${completed}`);
   if (greetingInProgress) {
     greetingInProgress = false;
     void ensureMicrophoneStarted();
+  }
+  // 読み上げ中は漢字かな交じりのまま。ひらがな化は再生完了後。
+  if (pendingSpeech === 0 && activeSources.size === 0) {
+    flushPendingHiragana();
   }
   userBubble = null;
   botBubble = null;
@@ -214,6 +244,13 @@ function finishTurnBubbles() {
   quietMs = 0;
   audioEndSent = false;
   clearFillerTimer();
+}
+
+function maybeShowDiagramFallback(sourceText) {
+  if (diagramShownThisTurn || greetingInProgress) return;
+  const suggestion = suggestDiagramFromText(sourceText);
+  if (!suggestion) return;
+  void renderDiagram(suggestion);
 }
 
 function resetDiagramIdle(message = "ずかいなし（ことばでせつめいちゅう）") {
@@ -354,6 +391,7 @@ function settleSpeech() {
     modelSpeaking = false;
     mouthLevel = "closed";
     updateCharacterImage();
+    flushPendingHiragana();
   }
 }
 
@@ -497,10 +535,7 @@ function playFillerNow() {
 
 function pushSpeechText(delta) {
   speechBuffer += delta;
-  const taken = takeSpeakableChunks(speechBuffer, {
-    flush: false,
-    eager: !answerSpeechStarted,
-  });
+  const taken = takeSpeakableChunks(speechBuffer, { flush: false });
   speechBuffer = taken.rest;
   for (const sentence of taken.sentences) {
     answerSpeechStarted = true;
@@ -773,7 +808,6 @@ function renderUserBubble() {
   userBubble.textContent = raw;
   if (interim || !finalText) userBubble.classList.add("listening");
   else userBubble.classList.remove("listening");
-  if (finalText || interim) scheduleHiragana(userBubble, raw);
 }
 
 function finishGreeting() {
@@ -897,6 +931,7 @@ function handleServerMessage(message, session) {
     userTranscript += sc.inputTranscription.text;
     interimUserText = "";
     renderUserBubble();
+    maybeShowDiagramFallback(userTranscript);
     if (!modelTurnActive && !greetingInProgress) {
       setPose("teach", { animate: currentPose !== "teach" });
       setStatus("考えています…");
@@ -933,9 +968,10 @@ function handleServerMessage(message, session) {
       modelTurnActive = true;
       const bubble = ensureBotBubble();
       botTranscript += incoming;
+      // 読み上げ中は原文のまま表示（ひらがな化は再生完了後）
       bubble.textContent = botTranscript;
-      scheduleHiragana(bubble, botTranscript);
       ensurePoseForTurn(botTranscript);
+      maybeShowDiagramFallback(`${userTranscript}\n${botTranscript}`);
       pushSpeechText(incoming);
     }
   }

@@ -8,7 +8,8 @@
 
 本編は課題の見本どおり3枚。4枚目は作っていない。見た目はこれまでの統一HTML（左レール、16:9）を使う想定。レールの問いは今回の課題に合わせる。
 
-HTML は [`slides/index.html`](slides/index.html)（別名 [`なんでトーク_スライド.html`](なんでトーク_スライド.html)）。
+HTML は [`slides/index.html`](slides/index.html)（別名 [`なんでトーク_スライド.html`](なんでトーク_スライド.html)）。  
+公開 URL: https://ads-pro-3rd-nande-talk.surge.sh/
 
 ## 伝えたいこと
 

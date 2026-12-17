@@ -54,17 +54,17 @@ HTML は [`slides/index.html`](slides/index.html)（別名 [`なんでトーク_
 
 スライドに出すもの:
 
-- 画面収録: [`charactor-talk.mp4`](charactor-talk.mp4)（`deliverables/` 直下）
+- 画面収録: [`slides/charactor-talk.mp4`](slides/charactor-talk.mp4)（HTMLと同フォルダ。`deliverables/charactor-talk.mp4` にも控えあり）
 - 収録に映すもの: こちらの質問、キャラクターの返事、口とポーズ、下の図解、「ずかいあり」の表示
 
 ノート:
 
-- 収録は30秒以内。自分の声とキャラクターの声の両方を入れる
+- 収録は約50秒。自分の声とキャラクターの声の両方を入れる
 - 質問は、図が出るものにする（空が青い、雨、植物など）
 - 再生が終わってから、口が声に合わせて動いたことと、下に図解が出たことを一言で指す
 - 収録では「考えています…」のあいだに短い相槌が入ること、図解パネルが「ずかいあり」になることも見せられるとよい
 - PDFでは再生できない。提出は Surprise Pages の URL が課題の推奨
-- HTML スライド（`slides/index.html`）からは `../charactor-talk.mp4` を参照する
+- HTML は `slides/index.html` と、同じフォルダの `charactor-talk.mp4` をセットで開く
 
 ## 3枚目：こだわったところ
 
@@ -142,7 +142,7 @@ OS別の録り方:
 | Mac | `Cmd + Shift + 5` で画面を選ぶ。マイクをオンにする。キャラクターの声（PCの再生音）が入らないときは、OBS で「ディスプレイキャプチャ」＋「マイク」＋「アプリケーション音声」を足す |
 | Windows | Win + G（Xbox ゲームバー）か OBS。デスクトップ音声とマイクの両方をオンにする |
 
-提出は PDF だと再生できない。Surprise Pages に動画を載せて URL 提出が課題の推奨。HTML スライドでは `deliverables/charactor-talk.mp4` を2枚目から参照する。
+提出は PDF だと再生できない。Surprise Pages に動画を載せて URL 提出が課題の推奨。HTML スライドでは `slides/charactor-talk.mp4` を2枚目から参照する。
 
 ## 未確認
 

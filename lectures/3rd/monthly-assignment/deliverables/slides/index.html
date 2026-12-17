@@ -215,6 +215,21 @@ body {
   background: #111827;
 }
 
+.demo-error {
+  margin: 0;
+  padding: 0.75rem 0.9rem;
+  background: #fff;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: clamp(0.82rem, 1.2vw, 0.98rem);
+  line-height: 1.4;
+}
+
+.demo-error a {
+  color: var(--accent);
+}
+
 .rules {
   list-style: none;
   margin: 0;
@@ -394,16 +409,22 @@ body {
         <p class="lead">質問・返事・口とポーズ・下の図解が入っています。</p>
         <div class="demo-frame">
           <video
+            id="demo-video"
             controls
             playsinline
             preload="auto"
-            src="../charactor-talk.mp4"
+            src="charactor-talk.mp4"
             aria-label="なんでトークの画面収録"
           >
             このブラウザでは動画を再生できません。
-            <a href="../charactor-talk.mp4">charactor-talk.mp4</a>
+            <a href="charactor-talk.mp4">charactor-talk.mp4</a>
             を開いてください。
           </video>
+          <p id="demo-video-error" class="demo-error" hidden>
+            動画を読み込めませんでした。同じフォルダの
+            <a href="charactor-talk.mp4">charactor-talk.mp4</a>
+            を直接開いて確認してください。
+          </p>
         </div>
       </div>
     </section>
@@ -479,9 +500,19 @@ body {
       const dots = [...document.querySelectorAll(".dots button")];
       const notesRoot = document.getElementById("speaker-notes");
       const noteBlocks = [...document.querySelectorAll("[data-notes-for]")];
-      const video = document.querySelector(".demo-frame video");
+      const video = document.querySelector("#demo-video");
+      const videoError = document.getElementById("demo-video-error");
       let index = 0;
       let notesOpen = false;
+
+      if (video && videoError) {
+        video.addEventListener("error", () => {
+          videoError.hidden = false;
+        });
+        video.addEventListener("loadeddata", () => {
+          videoError.hidden = true;
+        });
+      }
 
       function pauseDemo() {
         if (video && !video.paused) video.pause();

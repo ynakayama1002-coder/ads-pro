@@ -43,6 +43,7 @@ team-committee/
 | 初回ディスカッションの決定・TODO | [`meetings/brainstorm1st/minutes.md`](meetings/brainstorm1st/minutes.md) |
 | チーム向けアンケート（Form） | [`initiatives/team-survey/overview.md`](initiatives/team-survey/overview.md) |
 | チーム向けアンケートの回答 | [`initiatives/team-survey/responses.md`](initiatives/team-survey/responses.md) |
+| アンケートのニーズと施策案スライド | [`initiatives/team-survey/slides/`](initiatives/team-survey/slides/) |
 | 施策一覧 | [`initiatives/index.md`](initiatives/index.md) |
 | プログラム全体 | [`../program.md`](../program.md) |
 

@@ -45,3 +45,6 @@
 
 回答の正本は [`responses.md`](responses.md)。  
 回収後、`brainstorm1st` のアクション候補（雑談ルーム活発化・もくもく会等）の優先度を決める。
+
+ニーズと施策案のスライド: [`slides/index.html`](slides/index.html)  
+公開 URL: https://ads-pro-black-survey.surge.sh/

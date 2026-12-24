@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>blackチーム アンケート — ニーズと施策案</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;600;700&family=IBM+Plex+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --ink: #1c1915;
+      --muted: #6b645b;
+      --accent: #0f6e56;
+      --accent-soft: #dceee7;
+      --warn: #9a4a12;
+      --panel: #fffdf8;
+      --line: #ddd6c8;
+      --rail: #1c1915;
+      --rail-ink: #f4f1ea;
+      --slide-w: min(calc(100vw - 2rem), calc((100vh - 3.2rem) * 16 / 9));
+      --slide-h: calc(var(--slide-w) * 9 / 16);
+      --font: "IBM Plex Sans JP", "IBM Plex Sans", "Hiragino Sans", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      background: #12100e;
+      color: var(--ink);
+      font-family: var(--font);
+    }
+
+    body {
+      display: grid;
+      place-items: center;
+      gap: 0.7rem;
+      padding: 1rem;
+    }
+
+    .deck {
+      width: var(--slide-w);
+      height: var(--slide-h);
+      position: relative;
+      overflow: hidden;
+      background: var(--bg);
+      border: 1px solid #2a2622;
+    }
+
+    .slide {
+      position: absolute;
+      inset: 0;
+      display: none;
+      grid-template-columns: 18% 1fr;
+    }
+
+    .slide.is-active { display: grid; }
+
+    .rail {
+      background: var(--rail);
+      color: var(--rail-ink);
+      padding: clamp(1rem, 3.2vh, 1.8rem) clamp(0.7rem, 1.4vw, 1.1rem);
+      display: flex;
+      flex-direction: column;
+      gap: 0.7rem;
+    }
+
+    .rail-kicker {
+      font-size: clamp(0.62rem, 1.2vw, 0.78rem);
+      letter-spacing: 0.12em;
+      opacity: 0.7;
+    }
+
+    .rail-num {
+      font-size: clamp(1.6rem, 4vw, 2.4rem);
+      font-weight: 700;
+      line-height: 1;
+    }
+
+    .rail-q {
+      margin-top: auto;
+      font-size: clamp(0.78rem, 1.5vw, 0.98rem);
+      line-height: 1.45;
+      font-weight: 500;
+    }
+
+    .main {
+      padding: clamp(1rem, 3.4vh, 2rem) clamp(1.1rem, 2.6vw, 2.2rem);
+      display: flex;
+      flex-direction: column;
+      gap: clamp(0.55rem, 1.6vh, 0.95rem);
+      min-width: 0;
+    }
+
+    h1, h2, p { margin: 0; }
+
+    h1 {
+      font-size: clamp(1.45rem, 3.4vw, 2.35rem);
+      line-height: 1.25;
+      font-weight: 700;
+    }
+
+    h2 {
+      font-size: clamp(1.15rem, 2.6vw, 1.7rem);
+      line-height: 1.3;
+      font-weight: 700;
+    }
+
+    .lead {
+      color: var(--muted);
+      font-size: clamp(0.82rem, 1.55vw, 1.02rem);
+      line-height: 1.5;
+    }
+
+    .note {
+      font-size: clamp(0.72rem, 1.3vw, 0.88rem);
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: clamp(0.55rem, 1.4vw, 0.9rem);
+      align-content: start;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      padding: clamp(0.65rem, 1.6vh, 0.95rem) clamp(0.7rem, 1.4vw, 1rem);
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+    }
+
+    .card strong {
+      font-size: clamp(0.88rem, 1.7vw, 1.08rem);
+    }
+
+    .card span, .card li {
+      font-size: clamp(0.74rem, 1.35vw, 0.92rem);
+      line-height: 1.45;
+      color: #3b342c;
+    }
+
+    .rank {
+      display: grid;
+      gap: 0.42rem;
+    }
+
+    .rank-row {
+      display: grid;
+      grid-template-columns: 2.1rem 1fr auto;
+      gap: 0.7rem;
+      align-items: center;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      padding: 0.42rem 0.7rem;
+    }
+
+    .rank-n {
+      width: 1.7rem;
+      height: 1.7rem;
+      border-radius: 999px;
+      background: var(--accent);
+      color: white;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 0.85rem;
+    }
+
+    .rank-row.low .rank-n { background: #8a8176; }
+
+    .rank-title {
+      font-weight: 600;
+      font-size: clamp(0.82rem, 1.55vw, 1.02rem);
+    }
+
+    .rank-sub {
+      color: var(--muted);
+      font-size: clamp(0.7rem, 1.25vw, 0.84rem);
+    }
+
+    .pill {
+      font-size: clamp(0.68rem, 1.2vw, 0.8rem);
+      background: var(--accent-soft);
+      color: var(--accent);
+      padding: 0.18rem 0.5rem;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 0.55rem;
+    }
+
+    .stat {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      padding: 0.7rem 0.75rem 0.65rem;
+    }
+
+    .stat b {
+      display: block;
+      font-size: clamp(1.35rem, 3.2vw, 2rem);
+      line-height: 1;
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    .stat span {
+      display: block;
+      margin-top: 0.35rem;
+      font-size: clamp(0.7rem, 1.25vw, 0.84rem);
+      color: var(--muted);
+      line-height: 1.35;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--panel);
+      font-size: clamp(0.72rem, 1.3vw, 0.9rem);
+    }
+
+    th, td {
+      border: 1px solid var(--line);
+      padding: 0.38rem 0.55rem;
+      text-align: left;
+    }
+
+    th { background: #efeae0; font-weight: 600; }
+
+    .steps {
+      display: grid;
+      gap: 0.45rem;
+    }
+
+    .step {
+      display: grid;
+      grid-template-columns: 7.2rem 1fr;
+      gap: 0.7rem;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      padding: 0.5rem 0.7rem;
+    }
+
+    .step .when {
+      font-weight: 700;
+      color: var(--accent);
+      font-size: clamp(0.74rem, 1.35vw, 0.9rem);
+    }
+
+    .step p {
+      font-size: clamp(0.76rem, 1.4vw, 0.94rem);
+      line-height: 1.4;
+    }
+
+    .footer-nav {
+      color: #cfc6b8;
+      font-size: 0.82rem;
+    }
+
+    .cover .main {
+      justify-content: center;
+    }
+
+    .cover h1 { max-width: 16em; }
+
+    ul.clean {
+      margin: 0;
+      padding-left: 1.1rem;
+    }
+
+    @media (max-width: 800px) {
+      body {
+        padding: 0.6rem;
+        place-items: start center;
+      }
+
+      .deck {
+        width: 100%;
+        height: auto;
+        min-height: calc(100vh - 3.2rem);
+        overflow: visible;
+      }
+
+      .slide,
+      .slide.is-active {
+        position: relative;
+        display: none;
+        grid-template-columns: 1fr;
+        min-height: calc(100vh - 3.2rem);
+      }
+
+      .slide.is-active {
+        display: grid;
+        grid-template-rows: auto 1fr;
+        align-content: start;
+      }
+
+      .rail {
+        flex-direction: row;
+        align-items: baseline;
+        align-self: start;
+        gap: 0.7rem;
+        padding: 0.7rem 0.85rem;
+      }
+
+      .rail-num { font-size: 1.2rem; }
+      .rail-q { margin-top: 0; margin-left: auto; font-size: 0.78rem; }
+
+      .main { padding: 0.9rem 0.85rem 1.1rem; }
+
+      h1 { font-size: 1.45rem; }
+      h2 { font-size: 1.15rem; }
+      .lead, .note, .card span, .rank-title, .rank-sub, .step p, td, th {
+        font-size: 0.88rem;
+      }
+
+      .stats { grid-template-columns: 1fr 1fr; }
+      .grid-2 { grid-template-columns: 1fr; }
+      .step { grid-template-columns: 1fr; gap: 0.2rem; }
+      .rank-row { grid-template-columns: 1.7rem 1fr; }
+      .pill { grid-column: 2; justify-self: start; }
+
+      table { font-size: 0.78rem; }
+      th, td { padding: 0.35rem 0.4rem; }
+      td:first-child, th:first-child { white-space: nowrap; }
+    }
+  </style>
+</head>
+<body>
+  <div class="deck" id="deck">
+    <section class="slide cover is-active" data-title="表紙">
+      <aside class="rail">
+        <div class="rail-kicker">TEAM SURVEY</div>
+        <div class="rail-num">01</div>
+        <div class="rail-q">回答から見えたこと</div>
+      </aside>
+      <div class="main">
+        <p class="lead">ADS Pro blackチーム / チーム委員</p>
+        <h1>ニーズの所在と、<br />次に試す施策</h1>
+        <p class="lead">アンケート回答10件（2026-12-12〜12-18）。個人名は出さず、傾向だけをまとめています。</p>
+        <p class="note">数字は回答者内の件数です。チーム全体の人数は未確認のため、全体比率としては読みません。回答者はもともと関わりに前向きな可能性があります。</p>
+      </div>
+    </section>
+
+    <section class="slide" data-title="ニーズ">
+      <aside class="rail">
+        <div class="rail-kicker">NEEDS</div>
+        <div class="rail-num">02</div>
+        <div class="rail-q">どこにニーズがあるか</div>
+      </aside>
+      <div class="main">
+        <h2>中心は、負担の小さい学びの共有</h2>
+        <p class="lead">意向がはっきりしているのは、雑談・見せ合い・短時間のもくもくです。</p>
+        <div class="rank">
+          <div class="rank-row">
+            <div class="rank-n">1</div>
+            <div>
+              <div class="rank-title">低負担の交流</div>
+              <div class="rank-sub">雑談ルーム。参加できない人も読み手になれる</div>
+            </div>
+            <div class="pill">6 / 10</div>
+          </div>
+          <div class="rank-row">
+            <div class="rank-n">2</div>
+            <div>
+              <div class="rank-title">作ったもの・使い方の共有</div>
+              <div class="rank-sub">見せ合いは4人。自由記述でも「他の人のやり方」を知りたい声</div>
+            </div>
+            <div class="pill">4 / 10</div>
+          </div>
+          <div class="rank-row">
+            <div class="rank-n">3</div>
+            <div>
+              <div class="rank-title">一緒に手を動かす時間</div>
+              <div class="rank-sub">もくもく。時間不足・ドリルの悩みとつながる</div>
+            </div>
+            <div class="pill">9 / 10 が枠を選択</div>
+          </div>
+          <div class="rank-row">
+            <div class="rank-n">4</div>
+            <div>
+              <div class="rank-title">講義の余韻を短く共有</div>
+              <div class="rank-sub">参加困難は0。希望は講義の後寄り</div>
+            </div>
+            <div class="pill">10 / 10 に余地</div>
+          </div>
+          <div class="rank-row low">
+            <div class="rank-n">5</div>
+            <div>
+              <div class="rank-title">オフ会・マネタイズ</div>
+              <div class="rank-sub">関心はある。オフ会は日程次第、マネタイズは後のテーマ候補</div>
+            </div>
+            <div class="pill">条件付き</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="slide" data-title="温度感">
+      <aside class="rail">
+        <div class="rail-kicker">SIGNALS</div>
+        <div class="rail-num">03</div>
+        <div class="rail-q">数字で見る温度感</div>
+      </aside>
+      <div class="main">
+        <h2>参加意向はある。条件付きの回答が多い</h2>
+        <div class="stats">
+          <div class="stat"><b>10</b><span>感想共有に参加余地あり<br />うち「後なら」5、「どちらでも」3</span></div>
+          <div class="stat"><b>8</b><span>オフ会は<br />「日程や内容次第」</span></div>
+          <div class="stat"><b>6</b><span>雑談ルームで<br />ゆるく交流したい</span></div>
+          <div class="stat"><b>6</b><span>金曜 21時〜の<br />もくもくが可能</span></div>
+        </div>
+        <table>
+          <thead>
+            <tr><th>項目</th><th>多い回答</th><th>読み取り</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>感想共有</td><td>後なら / どちらでも / たまに</td><td>参加困難は0。金曜講義の直後は避ける</td></tr>
+            <tr><td>オフ会</td><td>次第 8、ぜひ 1、難しい 1</td><td>条件が決まってから検討する</td></tr>
+            <tr><td>もくもく</td><td>金21時〜 6、土日21時〜 各5</td><td>夜遅めが重なりやすい。朝は少数</td></tr>
+            <tr><td>悩み</td><td>マネタイズ 5、ドリル 4、時間 3</td><td>「特にない」は0。学びの詰まりがある</td></tr>
+          </tbody>
+        </table>
+        <p class="note">自由記述では、他の人の使い方・作り方を知りたい、育児などで時間が取れない、ゆるい共有の場がほしい、という声がありました。</p>
+      </div>
+    </section>
+
+    <section class="slide" data-title="施策">
+      <aside class="rail">
+        <div class="rail-kicker">ACTIONS</div>
+        <div class="rail-num">04</div>
+        <div class="rail-q">どんな施策をしたらよいか</div>
+      </aside>
+      <div class="main">
+        <h2>小さく試し、ノルマにしない</h2>
+        <div class="steps">
+          <div class="step">
+            <div class="when">すぐ</div>
+            <p>雑談ルームで、委員が先に短い投稿をする。例: 今週触ったツール、詰まったところを一言。いいねで反応する。</p>
+          </div>
+          <div class="step">
+            <div class="when">最初の会</div>
+            <p>金曜 21:00〜 または 土日 21:00〜 の45分もくもく。課題かドリルを進める。希望者だけ作ったものを1つ見せる。</p>
+          </div>
+          <div class="step">
+            <div class="when">次に足す</div>
+            <p>月1回の見せ合い15分。アプリ、使っているエージェント、作成手順を短く共有。聞くだけ参加も可。</p>
+          </div>
+          <div class="step">
+            <div class="when">急がない</div>
+            <p>大人数のオフ会、朝活、マネタイズやセキュリティの勉強会。関心はあるが、小さな成功の後でよい。</p>
+          </div>
+        </div>
+        <p class="note">感想共有は、もくもくの冒頭5分に置く。金曜講義の直後に残ってもらう形は避ける。</p>
+      </div>
+    </section>
+
+    <section class="slide" data-title="最初の一手">
+      <aside class="rail">
+        <div class="rail-kicker">NEXT</div>
+        <div class="rail-num">05</div>
+        <div class="rail-q">最初の一手</div>
+      </aside>
+      <div class="main">
+        <h2>まずこの3つ</h2>
+        <div class="grid-2">
+          <div class="card">
+            <strong>1. 結果を短く返す</strong>
+            <span>「後で感想を少し話す場」「作り方の共有」に関心が多かった、と事実だけ伝える。</span>
+          </div>
+          <div class="card">
+            <strong>2. 雑談を動かす</strong>
+            <span>委員が先に投稿し、反応を返す。参加できない人も置いていかない入口にする。</span>
+          </div>
+          <div class="card">
+            <strong>3. 夜のもくもくを1回</strong>
+            <span>金曜か土日の21時以降、45分、任意参加。2〜3人でも開催する。</span>
+          </div>
+          <div class="card">
+            <strong>後回し</strong>
+            <span>全員参加の定例、最初からの壁打ち中心、すぐの大規模オフ会。</span>
+          </div>
+        </div>
+        <p class="note">未確認: 12/18以降の追加回答、金曜クラスの講義終了時刻。出典はチーム委員フォルダのアンケート回答。</p>
+      </div>
+    </section>
+  </div>
+  <div class="footer-nav">← → キー、またはクリックで移動　<span id="pos">1 / 5</span></div>
+  <script>
+    const slides = [...document.querySelectorAll(".slide")];
+    const pos = document.getElementById("pos");
+    let i = 0;
+
+    function show(n) {
+      i = (n + slides.length) % slides.length;
+      slides.forEach((s, idx) => s.classList.toggle("is-active", idx === i));
+      pos.textContent = (i + 1) + " / " + slides.length;
+    }
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowRight" || e.key === " " || e.key === "PageDown") {
+        e.preventDefault();
+        show(i + 1);
+      }
+      if (e.key === "ArrowLeft" || e.key === "PageUp") {
+        e.preventDefault();
+        show(i - 1);
+      }
+    });
+
+    document.getElementById("deck").addEventListener("click", () => show(i + 1));
+    show(0);
+  </script>
+</body>
+</html>

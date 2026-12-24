@@ -4,7 +4,7 @@
 
 | 施策 | スラッグ | 概要 | 詳細 |
 | --- | --- | --- | --- |
-| チーム向けアンケート | team-survey | Google フォームでニーズ把握（中山が作成・配布） | [`team-survey/overview.md`](team-survey/overview.md) |
+| チーム向けアンケート | team-survey | Google フォームでニーズ把握。回答は `responses.md` | [`team-survey/overview.md`](team-survey/overview.md) |
 
 ## 各施策の置き場
 

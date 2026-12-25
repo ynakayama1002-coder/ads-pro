@@ -23,8 +23,11 @@ team-committee/
 │   ├── schedule.md    … 日付・議題の一覧（日付の正本）
 │   ├── 1stmtg/        … キックオフ
 │   │   └── materials/ … キックオフスライド PDF
-│   └── brainstorm1st/ … チーム内委員の初回ディスカッション
-│       └── materials/ … トランスクリプト・マインドマップ
+│   ├── brainstorm1st/ … チーム内委員の初回ディスカッション
+│   │   └── materials/ … トランスクリプト・マインドマップ
+│   └── brainstorm2nd/ … アンケート結果を受けた施策検討
+│       ├── minutes.md … サマリ
+│       └── materials/ … 文字起こし
 └── initiatives/       … 施策
     └── index.md       … 施策一覧
 ```
@@ -41,6 +44,8 @@ team-committee/
 | キックオフ原本 | [`meetings/1stmtg/materials/`](meetings/1stmtg/materials/) |
 | 初回ディスカッション資料 | [`meetings/brainstorm1st/materials/`](meetings/brainstorm1st/materials/) |
 | 初回ディスカッションの決定・TODO | [`meetings/brainstorm1st/minutes.md`](meetings/brainstorm1st/minutes.md) |
+| 2回目ブレストのサマリ | [`meetings/brainstorm2nd/minutes.md`](meetings/brainstorm2nd/minutes.md) |
+| 2回目ブレストの文字起こし | [`meetings/brainstorm2nd/materials/transcript.md`](meetings/brainstorm2nd/materials/transcript.md) |
 | チーム向けアンケート（Form） | [`initiatives/team-survey/overview.md`](initiatives/team-survey/overview.md) |
 | チーム向けアンケートの回答 | [`initiatives/team-survey/responses.md`](initiatives/team-survey/responses.md) |
 | アンケートのニーズと施策案スライド | [`initiatives/team-survey/slides/`](initiatives/team-survey/slides/) |
